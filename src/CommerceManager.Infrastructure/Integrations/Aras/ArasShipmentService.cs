@@ -553,7 +553,7 @@ public sealed class ArasShipmentService(
     }
 
     /// <summary>
-    /// Arka plan turu: takip numarası henüz gelmemiş gönderileri Aras'tan sorgular (10 dakikada
+    /// Arka plan turu: takip numarası henüz gelmemiş gönderileri Aras'tan sorgular (en sık 4 dakikada
     /// bir), numara gelmiş ve T-Soft'a bildirilmemiş olanları (en çok 5 deneme) bildirir.
     /// </summary>
     public async Task<(int Refreshed, int Notified, int SmsSent)> SyncAsync(
@@ -562,7 +562,8 @@ public sealed class ArasShipmentService(
         CancellationToken cancellationToken)
     {
         var since = DateTimeOffset.UtcNow.AddDays(-14);
-        var staleBefore = DateTimeOffset.UtcNow.AddMinutes(-10);
+        // Tur aralığı (Aras:TrackingSync:IntervalSeconds, varsayılan 10 dk) kısaltılırsa her turda sorulabilsin diye 4 dk.
+        var staleBefore = DateTimeOffset.UtcNow.AddMinutes(-4);
 
         var rows = await db.CargoShipments.AsNoTracking()
             .Where(x => x.Status == CargoShipmentStatus.Sent && x.CreatedAt >= since &&
