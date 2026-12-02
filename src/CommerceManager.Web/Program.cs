@@ -1,5 +1,6 @@
 using CommerceManager.Web.Auth;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authorization;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -24,7 +25,16 @@ builder.Services
         options.ExpireTimeSpan = TimeSpan.FromHours(8);
     });
 
-builder.Services.AddAuthorization();
+// Web:RequireLogin=true olunca (ortam değişkeni Web__RequireLogin) giriş yapmamış kullanıcılar tüm
+// sayfalarda giriş sayfasına yönlendirilir. [AllowAnonymous] işaretli sayfalar (giriş sayfası,
+// müşteri takip sayfası /takip/...) ve statik dosyalar açık kalır. Varsayılan KAPALI: mevcut davranış.
+builder.Services.AddAuthorization(options =>
+{
+    if (string.Equals(builder.Configuration["Web:RequireLogin"], "true", StringComparison.OrdinalIgnoreCase))
+        options.FallbackPolicy = new AuthorizationPolicyBuilder()
+            .RequireAuthenticatedUser()
+            .Build();
+});
 
 builder.Services
     .AddHttpClient("api", client =>
