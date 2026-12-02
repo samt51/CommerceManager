@@ -1,0 +1,134 @@
+@model List<CommerceManager.Web.Models.PendingOrderRow>
+
+@{
+    ViewData["Title"] = "Kargo Bekleyenler";
+    var selectable = Model.Count(x => x.ShipmentStatus != "Sent");
+    var bulkIds = TempData["BulkIds"] as string;
+}
+
+<div class="page-heading">
+    <div>
+        <h1>Kargo Bekleyenler</h1>
+        <p>T-Soft'ta kargoya hazır/hazırlanıyor durumundaki ve henüz takip kodu girilmemiş siparişler. Seçtiklerin için tek tıkla Aras gönderisi aç, etiketleri toplu yazdır.</p>
+    </div>
+    <div class="heading-actions">
+        <a class="profile-secondary-button" href="/Orders?channel=website">← Siparişlere dön</a>
+    </div>
+</div>
+
+@if (TempData["SuccessMessage"] is string success)
+{
+    <div class="profile-alert profile-alert-success">
+        <span>✓</span> @success
+        @if (!string.IsNullOrWhiteSpace(bulkIds))
+        {
+            <a class="order-detail-button" target="_blank" href="@Url.Action("Labels", "Cargo", new { ids = bulkIds })">Etiketleri yazdır</a>
+        }
+    </div>
+}
+@if (TempData["CargoError"] is string error)
+{
+    <div class="alert-error">@error</div>
+}
+@if (ViewBag.ApiError is not null)
+{
+    <div class="alert-error">@ViewBag.ApiError</div>
+}
+
+<div class="panel">
+    <div class="panel-header">
+        <div>
+            <h2>Siparişler</h2>
+            <p>@Model.Count sipariş, @selectable tanesi için gönderi açılabilir</p>
+        </div>
+    </div>
+
+    <form method="post" asp-controller="Cargo" asp-action="BulkCreate"
+          onsubmit="return confirm('Seçili siparişler için Aras gönderisi oluşturulacak. Emin misin?');">
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th style="width:36px"><input type="checkbox" id="selectAll" /></th>
+                        <th>Sipariş No</th>
+                        <th>T-Soft durumu</th>
+                        <th>Alıcı</th>
+                        <th>Ödeme</th>
+                        <th>Desi</th>
+                        <th>Aras</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                @if (Model.Count == 0)
+                {
+                    <tr><td colspan="8" class="empty">Kargo bekleyen sipariş yok.</td></tr>
+                }
+                else
+                {
+                    foreach (var o in Model)
+                    {
+                        <tr>
+                            <td>
+                                @if (o.ShipmentStatus != "Sent")
+                                {
+                                    <input type="checkbox" class="pick" name="orderCodes" value="@o.OrderCode" />
+                                }
+                            </td>
+                            <td data-label="Sipariş No"><span class="order-number">#@o.OrderCode</span>
+                                <div class="order-external-id">@o.UpdatedAt.ToTurkeyTime().ToString("dd.MM.yyyy HH:mm")</div>
+                            </td>
+                            <td data-label="T-Soft durumu">@o.Status</td>
+                            <td data-label="Alıcı">
+                                <strong>@o.Name</strong>
+                                <div class="order-external-id">@o.Town / @o.City</div>
+                            </td>
+                            <td data-label="Ödeme">
+                                @if (o.IsCashOnDelivery)
+                                {
+                                    <span class="status">Kapıda ödeme</span>
+                                    <div class="order-external-id">@TurkishMoney.Format(o.Total)</div>
+                                }
+                                else
+                                {
+                                    <span class="order-external-id">@o.PaymentType</span>
+                                }
+                            </td>
+                            <td data-label="Desi">@(o.Desi is null ? "?" : o.Desi.Value.ToString("0.##", System.Globalization.CultureInfo.GetCultureInfo("tr-TR")))</td>
+                            <td data-label="Aras">
+                                @switch (o.ShipmentStatus)
+                                {
+                                    case "Sent": <span class="status">Aras'a iletildi</span> break;
+                                    case "Failed": <span class="status">Hata</span> break;
+                                    case "Cancelled": <span class="status">İptal edildi</span> break;
+                                    default: <span class="order-external-id">—</span> break;
+                                }
+                            </td>
+                            <td data-label="" class="order-actions-cell">
+                                @if (o.ShipmentStatus == "Sent" && o.ShipmentId is not null)
+                                {
+                                    <a class="order-detail-button" target="_blank" href="@Url.Action("Label", "Cargo", new { id = o.ShipmentId })">Etiket</a>
+                                }
+                                <a class="order-detail-button" href="@Url.Action("Order", "Cargo", new { orderCode = o.OrderCode })">Detay →</a>
+                            </td>
+                        </tr>
+                    }
+                }
+                </tbody>
+            </table>
+        </div>
+
+        @if (selectable > 0)
+        {
+            <div style="padding:16px 20px">
+                <button type="submit" class="users-primary-button"><span>＋</span> Seçilenler için Aras gönderisi oluştur</button>
+            </div>
+        }
+    </form>
+</div>
+
+<script>
+    document.getElementById('selectAll')?.addEventListener('change', function () {
+        document.querySelectorAll('input.pick').forEach(function (c) { c.checked = document.getElementById('selectAll').checked; });
+    });
+</script>

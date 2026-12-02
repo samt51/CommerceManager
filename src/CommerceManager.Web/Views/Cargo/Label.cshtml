@@ -1,4 +1,4 @@
-@model CommerceManager.Web.Models.CargoLabelDto
+@model List<CommerceManager.Web.Models.CargoLabelDto>
 @{
     Layout = null;
 }
@@ -7,7 +7,7 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Aras Etiket #@Model.OrderCode</title>
+    <title>Aras Etiketleri</title>
     <style>
         @@page { size: 100mm 150mm; margin: 0; }
         * { box-sizing: border-box; }
@@ -32,29 +32,32 @@
 <body>
     <div class="toolbar"><button onclick="window.print()">Yazdır</button></div>
 
-    @foreach (var piece in Model.Pieces)
+    @foreach (var shipment in Model)
+    {
+    @foreach (var piece in shipment.Pieces)
     {
         <div class="label">
-            <div class="brand"><strong>ARAS KARGO</strong><span>Sipariş #@Model.OrderCode</span></div>
+            <div class="brand"><strong>ARAS KARGO</strong><span>Sipariş #@shipment.OrderCode</span></div>
             <div class="to">
                 <small>Alıcı</small>
-                <div class="name">@Model.ReceiverName</div>
-                <div class="addr">@Model.ReceiverAddress</div>
-                <div class="city">@Model.Town / @Model.City</div>
-                <div class="addr">Tel: @Model.ReceiverPhone</div>
+                <div class="name">@shipment.ReceiverName</div>
+                <div class="addr">@shipment.ReceiverAddress</div>
+                <div class="city">@shipment.Town / @shipment.City</div>
+                <div class="addr">Tel: @shipment.ReceiverPhone</div>
             </div>
-            @if (Model.CodAmount is not null)
+            @if (shipment.CodAmount is not null)
             {
                 <div class="cod">
-                    KAPIDA ÖDEME (@Model.CodCollection)
-                    <strong>@TurkishMoney.Format(Model.CodAmount.Value)</strong>
+                    KAPIDA ÖDEME (@shipment.CodCollection)
+                    <strong>@TurkishMoney.Format(shipment.CodAmount.Value)</strong>
                 </div>
             }
             <div class="barcode">
                 <svg class="bc" data-value="@piece.Barcode"></svg>
             </div>
-            <div class="meta"><span>Koli @piece.Index / @Model.Pieces.Count</span><span>@piece.Barcode</span></div>
+            <div class="meta"><span>Koli @piece.Index / @shipment.Pieces.Count</span><span>@piece.Barcode</span></div>
         </div>
+    }
     }
 
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jsbarcode/3.11.6/JsBarcode.all.min.js"></script>

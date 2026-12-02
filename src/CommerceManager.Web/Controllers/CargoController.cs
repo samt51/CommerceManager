@@ -129,22 +129,99 @@ public sealed class CargoController(IHttpClientFactory httpClientFactory) : Cont
     }
 
     [HttpGet]
-    public async Task<IActionResult> Label(Guid id, CancellationToken cancellationToken)
+    public Task<IActionResult> Label(Guid id, CancellationToken cancellationToken) =>
+        LabelsCore(id.ToString(), cancellationToken);
+
+    [HttpGet]
+    public Task<IActionResult> Labels(string ids, CancellationToken cancellationToken) =>
+        LabelsCore(ids, cancellationToken);
+
+    private async Task<IActionResult> LabelsCore(string ids, CancellationToken cancellationToken)
     {
         try
         {
             var response = await httpClientFactory.CreateClient("api")
-                .GetAsync($"api/cargo/aras/shipments/{id}/label", cancellationToken);
+                .GetAsync($"api/cargo/aras/labels?ids={Uri.EscapeDataString(ids ?? "")}", cancellationToken);
             if (!response.IsSuccessStatusCode)
                 return NotFound();
 
-            var label = await response.Content
-                .ReadFromJsonAsync<CargoLabelDto>(cancellationToken);
-            return label is null ? NotFound() : View(label);
+            var labels = await response.Content
+                .ReadFromJsonAsync<List<CargoLabelDto>>(cancellationToken);
+            return labels is null || labels.Count == 0 ? NotFound() : View("Label", labels);
         }
         catch (HttpRequestException)
         {
             return StatusCode(502, "Etiket alınırken API bağlantısı kurulamadı.");
         }
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> Pending(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var response = await httpClientFactory.CreateClient("api")
+                .GetAsync("api/cargo/aras/pending", cancellationToken);
+            if (!response.IsSuccessStatusCode)
+            {
+                ViewBag.ApiError = "Kargo bekleyen siparişler alınamadı (T-Soft bağlantısını kontrol edin).";
+                return View(new List<PendingOrderRow>());
+            }
+
+            var rows = await response.Content
+                .ReadFromJsonAsync<List<PendingOrderRow>>(cancellationToken);
+            return View(rows ?? []);
+        }
+        catch (HttpRequestException)
+        {
+            ViewBag.ApiError = "Kargo bekleyen siparişler alınırken API bağlantısı kurulamadı.";
+            return View(new List<PendingOrderRow>());
+        }
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> BulkCreate(
+        List<string> orderCodes,
+        CancellationToken cancellationToken)
+    {
+        if (orderCodes is null || orderCodes.Count == 0)
+        {
+            TempData["CargoError"] = "En az bir sipariş seçin.";
+            return RedirectToAction(nameof(Pending));
+        }
+
+        try
+        {
+            var response = await httpClientFactory.CreateClient("api")
+                .PostAsJsonAsync("api/cargo/aras/bulk", new { OrderCodes = orderCodes }, cancellationToken);
+            var results = await response.Content
+                .ReadFromJsonAsync<List<BulkShipmentResultDto>>(cancellationToken);
+
+            if (!response.IsSuccessStatusCode || results is null)
+            {
+                TempData["CargoError"] = "Toplu gönderi oluşturulamadı.";
+                return RedirectToAction(nameof(Pending));
+            }
+
+            var ok = results.Where(r => r.Success && r.ShipmentId is not null).ToList();
+            var failed = results.Where(r => !r.Success).ToList();
+
+            if (ok.Count > 0)
+            {
+                TempData["SuccessMessage"] = $"{ok.Count} Aras gönderisi oluşturuldu.";
+                TempData["BulkIds"] = string.Join(",", ok.Select(r => r.ShipmentId));
+            }
+
+            if (failed.Count > 0)
+                TempData["CargoError"] = string.Join(" | ",
+                    failed.Select(r => $"#{r.OrderCode}: {r.Error}"));
+        }
+        catch (HttpRequestException)
+        {
+            TempData["CargoError"] = "Toplu gönderi sırasında API bağlantısı kurulamadı.";
+        }
+
+        return RedirectToAction(nameof(Pending));
     }
 }

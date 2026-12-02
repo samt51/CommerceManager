@@ -12,8 +12,8 @@ namespace CommerceManager.Api.Cargo;
 ///   Aras__AutoShip__Since=2026-12-03T09:00:00+03:00   (bu andan önce güncellenen siparişlere dokunmaz)
 /// İsteğe bağlı:
 ///   Aras__AutoShip__IntervalSeconds=120
-///   Aras__AutoShip__TriggerStatusId=6                 (T-Soft "Kargoya Verildi")
-///   Aras__AutoShip__RequireArasCargo=true             (T-Soft'ta kargo firması Aras olmalı)
+///   Aras__AutoShip__TriggerStatusIds=6                (T-Soft durum id'leri, virgülle; 6=Kargoya Verildi, 5=Kargo Hazır)
+///   Aras__AutoShip__RequireArasCargo=false            (true: T-Soft'ta kargo firması Aras olmalı)
 ///   Aras__AutoShip__MaxOrders=100
 ///
 /// Ek güvenceler: takip kodu zaten dolu (başka kargoyla gitmiş), iptal edilmiş, aktif veya elle
@@ -63,8 +63,9 @@ public sealed class ArasAutoShipWorker(
             return;
         }
 
-        var triggerStatus = configuration["Aras:AutoShip:TriggerStatusId"] is { Length: > 0 } t ? t : "6";
-        var requireAras = !string.Equals(configuration["Aras:AutoShip:RequireArasCargo"], "false",
+        var triggerStatuses = (configuration["Aras:AutoShip:TriggerStatusIds"] is { Length: > 0 } t ? t : "6")
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var requireAras = string.Equals(configuration["Aras:AutoShip:RequireArasCargo"], "true",
             StringComparison.OrdinalIgnoreCase);
         var max = int.TryParse(configuration["Aras:AutoShip:MaxOrders"], out var m)
             ? Math.Clamp(m, 50, 500) : 100;
@@ -92,7 +93,7 @@ public sealed class ArasAutoShipWorker(
         }
 
         var candidates = orders.Where(o =>
-            o.StatusId == triggerStatus &&
+            triggerStatuses.Contains(o.StatusId) &&
             !o.IsCancelled &&
             o.UpdatedAt >= since &&
             string.IsNullOrWhiteSpace(o.CargoTrackingCode) &&

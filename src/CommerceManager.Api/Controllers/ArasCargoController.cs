@@ -9,9 +9,13 @@ public sealed record CreateArasShipmentRequest(
     decimal WeightKg,
     decimal Desi);
 
+public sealed record BulkArasRequest(List<string> OrderCodes);
+
 [ApiController]
 [Route("api/cargo/aras")]
-public sealed class ArasCargoController(ArasShipmentService shipments) : ControllerBase
+public sealed class ArasCargoController(
+    ArasShipmentService shipments,
+    IConfiguration configuration) : ControllerBase
 {
     [HttpGet("shipments")]
     public async Task<IActionResult> List(
@@ -53,6 +57,51 @@ public sealed class ArasCargoController(ArasShipmentService shipments) : Control
     {
         var result = await shipments.RefreshAsync(id, cancellationToken);
         return result.Success ? Ok(result) : BadRequest(result);
+    }
+
+    /// <summary>Kargo bekleyen siparişler. Durumlar Aras:Pending:StatusIds ile ayarlanır (varsayılan 3,5).</summary>
+    [HttpGet("pending")]
+    public async Task<IActionResult> Pending(CancellationToken cancellationToken)
+    {
+        var ids = (configuration["Aras:Pending:StatusIds"] is { Length: > 0 } s ? s : "3,5")
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+        try
+        {
+            return Ok(await shipments.ListPendingAsync(ids, 300, cancellationToken));
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+        {
+            return StatusCode(502, new { error = "T-Soft siparişleri okunamadı: " + ex.Message });
+        }
+    }
+
+    [HttpPost("bulk")]
+    public async Task<IActionResult> Bulk(
+        [FromBody] BulkArasRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (request.OrderCodes is null || request.OrderCodes.Count == 0)
+            return BadRequest(new { error = "En az bir sipariş seçin." });
+
+        return Ok(await shipments.CreateBulkAsync(request.OrderCodes, cancellationToken));
+    }
+
+    [HttpGet("labels")]
+    public async Task<IActionResult> Labels(
+        [FromQuery] string ids,
+        CancellationToken cancellationToken)
+    {
+        var list = (ids ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(x => Guid.TryParse(x, out var g) ? g : Guid.Empty)
+            .Where(g => g != Guid.Empty)
+            .Take(100)
+            .ToList();
+        if (list.Count == 0)
+            return BadRequest();
+
+        var labels = await shipments.LabelsAsync(list, cancellationToken);
+        return labels.Count == 0 ? NotFound() : Ok(labels);
     }
 
     [HttpGet("shipments/{id:guid}/label")]

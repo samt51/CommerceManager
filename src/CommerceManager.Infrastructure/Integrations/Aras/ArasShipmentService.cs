@@ -37,6 +37,26 @@ public sealed record CargoLabel(
 
 public sealed record CargoLabelPiece(int Index, string Barcode);
 
+public sealed record PendingOrderView(
+    string OrderCode,
+    string Status,
+    string Name,
+    string Town,
+    string City,
+    string PaymentType,
+    decimal Total,
+    bool IsCashOnDelivery,
+    decimal? Desi,
+    string ShipmentStatus,
+    Guid? ShipmentId,
+    DateTimeOffset UpdatedAt);
+
+public sealed record BulkShipmentResult(
+    string OrderCode,
+    bool Success,
+    string? Error,
+    Guid? ShipmentId);
+
 public sealed class ArasShipmentService(
     AppDbContext db,
     ArasCargoClient aras,
@@ -102,7 +122,8 @@ public sealed class ArasShipmentService(
     /// </summary>
     public async Task<CargoActionResult> CreateAutoAsync(
         TSoftCargoOrder order,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool automatic = true)
     {
         decimal total;
         try
@@ -115,7 +136,7 @@ public sealed class ArasShipmentService(
         }
 
         var desi = Math.Max(1m, Math.Round(total, 2));
-        return await CreateCoreAsync(order, 1, desi, desi, automatic: true, cancellationToken);
+        return await CreateCoreAsync(order, 1, desi, desi, automatic, cancellationToken);
     }
 
     /// <summary>
@@ -296,6 +317,116 @@ public sealed class ArasShipmentService(
         shipment.ApplyTracking(Cut(result.TrackingNumber, 64), Cut(status, 200));
         await db.SaveChangesAsync(cancellationToken);
         return new CargoActionResult(true, null, View(shipment));
+    }
+
+    /// <summary>
+    /// Kargo bekleyen siparişler: verilen T-Soft durumlarında, iptal olmayan ve takip kodu boş olanlar.
+    /// Aras gönderisi varsa durumuyla birlikte gelir.
+    /// </summary>
+    public async Task<IReadOnlyList<PendingOrderView>> ListPendingAsync(
+        IReadOnlyCollection<string> statusIds,
+        int max,
+        CancellationToken cancellationToken)
+    {
+        var orders = await tsoft.ListRecentAsync(max, cancellationToken);
+        var pending = orders
+            .Where(o => statusIds.Contains(o.StatusId) &&
+                        !o.IsCancelled &&
+                        string.IsNullOrWhiteSpace(o.CargoTrackingCode))
+            .ToList();
+
+        var codes = pending.Select(o => o.OrderCode).ToList();
+        var shipments = await db.CargoShipments.AsNoTracking()
+            .Where(x => codes.Contains(x.OrderCode))
+            .Select(x => new { x.OrderCode, x.Id, x.Status, x.CreatedAt })
+            .ToListAsync(cancellationToken);
+
+        var result = new List<PendingOrderView>();
+        foreach (var o in pending)
+        {
+            decimal? desi = null;
+            try
+            {
+                desi = Math.Max(1m, Math.Round(
+                    await productDesi.TotalForAsync(o.Lines, cancellationToken), 2));
+            }
+            catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+            {
+                // desi gösterilemezse satır yine listelenir
+            }
+
+            // Aktif (Sent) varsa o, yoksa en son kayıt
+            var rows = shipments.Where(s => s.OrderCode == o.OrderCode).ToList();
+            var active = rows.FirstOrDefault(s => s.Status == CargoShipmentStatus.Sent)
+                         ?? rows.OrderByDescending(s => s.CreatedAt).FirstOrDefault();
+
+            result.Add(new PendingOrderView(
+                o.OrderCode, o.Status, o.Name, o.Town, o.City, o.PaymentType, o.Total,
+                o.IsCashOnDelivery, desi,
+                active?.Status.ToString() ?? "",
+                active?.Id,
+                o.UpdatedAt));
+        }
+
+        return result;
+    }
+
+    /// <summary>Seçilen siparişler için tek koli, T-Soft desisiyle gönderi açar (elle toplu).</summary>
+    public async Task<IReadOnlyList<BulkShipmentResult>> CreateBulkAsync(
+        IReadOnlyCollection<string> orderCodes,
+        CancellationToken cancellationToken)
+    {
+        var codes = orderCodes.Select(c => (c ?? "").Trim())
+            .Where(c => c.Length > 0).Distinct().Take(50).ToList();
+        var results = new List<BulkShipmentResult>();
+        if (codes.Count == 0)
+            return results;
+
+        IReadOnlyList<TSoftCargoOrder> orders;
+        try
+        {
+            orders = await tsoft.ListRecentAsync(500, cancellationToken);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+        {
+            return codes.Select(c => new BulkShipmentResult(
+                c, false, "T-Soft'tan siparişler okunamadı: " + ex.Message, null)).ToList();
+        }
+
+        foreach (var code in codes)
+        {
+            var order = orders.FirstOrDefault(o =>
+                string.Equals(o.OrderCode, code, StringComparison.OrdinalIgnoreCase));
+            if (order is null)
+            {
+                results.Add(new BulkShipmentResult(code, false, "T-Soft'ta bulunamadı.", null));
+                continue;
+            }
+
+            var r = await CreateAutoAsync(order, cancellationToken, automatic: false);
+            results.Add(new BulkShipmentResult(code, r.Success, r.Error, r.Shipment?.Id));
+        }
+
+        return results;
+    }
+
+    public async Task<IReadOnlyList<CargoLabel>> LabelsAsync(
+        IReadOnlyCollection<Guid> ids,
+        CancellationToken cancellationToken)
+    {
+        var rows = await db.CargoShipments.AsNoTracking()
+            .Include(x => x.Pieces)
+            .Where(x => ids.Contains(x.Id) && x.Status == CargoShipmentStatus.Sent)
+            .OrderBy(x => x.CreatedAt)
+            .ToListAsync(cancellationToken);
+
+        return rows.Select(s => new CargoLabel(
+            s.OrderCode, s.ReceiverName, s.ReceiverPhone, s.ReceiverAddress,
+            s.ReceiverCity, s.ReceiverTown,
+            s.Pieces.OrderBy(p => p.Index)
+                .Select(p => new CargoLabelPiece(p.Index, p.Barcode)).ToList(),
+            s.CodAmount,
+            s.CodCollection)).ToList();
     }
 
     public async Task<CargoLabel?> LabelAsync(Guid id, CancellationToken cancellationToken)

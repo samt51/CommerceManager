@@ -23,6 +23,10 @@
 <div class="channel-tabs">
     <a class="@(ViewBag.Channel as string == "website" ? null : "is-on")" href="/Orders">Trendyol</a>
     <a class="@(ViewBag.Channel as string == "website" ? "is-on" : null)" href="/Orders?channel=website">E-ticaret</a>
+    @if (ViewBag.Channel as string == "website")
+    {
+        <a href="/Cargo/Pending">Kargo Bekleyenler →</a>
+    }
 </div>
 
 @if (ViewBag.ApiError is not null)

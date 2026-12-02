@@ -51,3 +51,27 @@ public sealed class CreateCargoViewModel
     public string WeightText { get; set; } = "1";
     public string DesiText { get; set; } = "1";
 }
+
+public sealed class PendingOrderRow
+{
+    public string OrderCode { get; set; } = string.Empty;
+    public string Status { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public string Town { get; set; } = string.Empty;
+    public string City { get; set; } = string.Empty;
+    public string PaymentType { get; set; } = string.Empty;
+    public decimal Total { get; set; }
+    public bool IsCashOnDelivery { get; set; }
+    public decimal? Desi { get; set; }
+    public string ShipmentStatus { get; set; } = string.Empty;
+    public Guid? ShipmentId { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+}
+
+public sealed class BulkShipmentResultDto
+{
+    public string OrderCode { get; set; } = string.Empty;
+    public bool Success { get; set; }
+    public string? Error { get; set; }
+    public Guid? ShipmentId { get; set; }
+}
