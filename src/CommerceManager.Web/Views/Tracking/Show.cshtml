@@ -1,0 +1,62 @@
+@model CommerceManager.Web.Models.TrackingViewModel
+@{
+    Layout = null;
+}
+<!doctype html>
+<html lang="tr">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>@Model.Brand · Kargo Takip</title>
+    <style>
+        * { box-sizing: border-box; }
+        body { margin: 0; font-family: -apple-system, Segoe UI, Roboto, Arial, sans-serif; background: #f4f5f7; color: #1c1e21; }
+        .wrap { max-width: 460px; margin: 0 auto; padding: 24px 16px; }
+        .brand { text-align: center; font-weight: 700; font-size: 20px; margin: 8px 0 20px; }
+        .card { background: #fff; border-radius: 14px; padding: 22px; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+        .label { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: #6b7280; }
+        .value { font-size: 18px; font-weight: 600; margin: 4px 0 18px; word-break: break-word; }
+        .status { background: #eef6ff; border-radius: 10px; padding: 14px; font-size: 16px; line-height: 1.4; margin-bottom: 18px; }
+        .btn { display: block; text-align: center; background: #d6001c; color: #fff; text-decoration: none; padding: 14px; border-radius: 10px; font-weight: 600; }
+        .muted { color: #6b7280; font-size: 14px; line-height: 1.5; }
+    </style>
+</head>
+<body>
+    <div class="wrap">
+        <div class="brand">@Model.Brand</div>
+        <div class="card">
+            @if (Model.Unavailable)
+            {
+                <div class="status">Kargo bilgisi şu an alınamıyor. Lütfen birkaç dakika sonra tekrar deneyin.</div>
+            }
+            else if (Model.Result is { Found: true } r)
+            {
+                <div class="label">Sipariş No</div>
+                <div class="value">@Model.OrderCode</div>
+
+                <div class="label">Kargo Firması</div>
+                <div class="value">Aras Kargo</div>
+
+                <div class="label">Durum</div>
+                <div class="status">@r.Status</div>
+
+                @if (!string.IsNullOrWhiteSpace(r.TrackingNumber))
+                {
+                    <div class="label">Kargo Takip No</div>
+                    <div class="value">@r.TrackingNumber</div>
+                    <a class="btn" rel="noopener" href="https://kargotakip.araskargo.com.tr/mainpage.aspx?code=@Uri.EscapeDataString(r.TrackingNumber)">Aras Kargo'da takip et</a>
+                }
+                else
+                {
+                    <p class="muted">Takip numarası, kargo şubesi paketi teslim aldığında oluşur. Bu sayfayı birkaç saat sonra tekrar açabilirsiniz.</p>
+                }
+            }
+            else
+            {
+                <div class="status">Bu sipariş için henüz bir kargo kaydı bulunamadı. Sipariş kargoya verildiğinde bu sayfada görünecek.</div>
+            }
+        </div>
+    </div>
+</body>
+</html>

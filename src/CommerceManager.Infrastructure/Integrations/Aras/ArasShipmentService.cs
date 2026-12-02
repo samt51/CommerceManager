@@ -37,6 +37,13 @@ public sealed record CargoLabel(
 
 public sealed record CargoLabelPiece(int Index, string Barcode);
 
+/// <summary>Müşteriye gösterilen asgari bilgi: alıcının adı, adresi, telefonu YOKTUR.</summary>
+public sealed record PublicTracking(
+    bool Found,
+    string Status,
+    string? TrackingNumber,
+    DateTimeOffset? PreparedAt);
+
 public sealed record PendingOrderView(
     string OrderCode,
     string Status,
@@ -427,6 +434,38 @@ public sealed class ArasShipmentService(
                 .Select(p => new CargoLabelPiece(p.Index, p.Barcode)).ToList(),
             s.CodAmount,
             s.CodCollection)).ToList();
+    }
+
+    /// <summary>
+    /// Herkese açık takip: yalnızca durum ve Aras takip numarası döner. Aras'a en fazla
+    /// 10 dakikada bir sorulur (sorgulama hesabı tanımlıysa).
+    /// </summary>
+    public async Task<PublicTracking> TrackPublicAsync(
+        string orderCode,
+        CancellationToken cancellationToken)
+    {
+        orderCode = (orderCode ?? "").Trim();
+        if (orderCode.Length is 0 or > 64)
+            return new PublicTracking(false, "", null, null);
+
+        var shipment = await db.CargoShipments
+            .Include(x => x.Pieces)
+            .Where(x => x.OrderCode == orderCode && x.Status == CargoShipmentStatus.Sent)
+            .OrderByDescending(x => x.CreatedAt)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (shipment is null)
+            return new PublicTracking(false, "", null, null);
+
+        var stale = shipment.LastCheckedAt is null ||
+                    DateTimeOffset.UtcNow - shipment.LastCheckedAt > TimeSpan.FromMinutes(10);
+        if (stale && tracking.IsConfigured)
+            await RefreshAsync(shipment.Id, cancellationToken); // hata olursa mevcut bilgiyle devam
+
+        var status = !string.IsNullOrWhiteSpace(shipment.LastStatus)
+            ? shipment.LastStatus!
+            : "Kargonuz hazırlandı. Aras Kargo şubesi paketi teslim aldığında durum burada görünecek.";
+
+        return new PublicTracking(true, status, shipment.TrackingNumber, shipment.CreatedAt);
     }
 
     public async Task<CargoLabel?> LabelAsync(Guid id, CancellationToken cancellationToken)

@@ -104,6 +104,13 @@ public sealed class ArasCargoController(
         return labels.Count == 0 ? NotFound() : Ok(labels);
     }
 
+    /// <summary>Müşteri takip sayfası için asgari bilgi (ad, adres, telefon içermez).</summary>
+    [HttpGet("track")]
+    public async Task<IActionResult> Track(
+        [FromQuery] string orderCode,
+        CancellationToken cancellationToken) =>
+        Ok(await shipments.TrackPublicAsync(orderCode, cancellationToken));
+
     [HttpGet("shipments/{id:guid}/label")]
     public async Task<IActionResult> Label(Guid id, CancellationToken cancellationToken)
     {
