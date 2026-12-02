@@ -101,6 +101,33 @@ public sealed class CargoController(IHttpClientFactory httpClientFactory) : Cont
         return RedirectToAction(nameof(Order), new { orderCode });
     }
 
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> Refresh(
+        Guid id,
+        string orderCode,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var response = await httpClientFactory.CreateClient("api")
+                .PostAsync($"api/cargo/aras/shipments/{id}/refresh", null, cancellationToken);
+            var result = await response.Content
+                .ReadFromJsonAsync<CargoActionResultDto>(cancellationToken);
+
+            if (response.IsSuccessStatusCode && result is { Success: true })
+                TempData["SuccessMessage"] = "Kargo durumu güncellendi.";
+            else
+                TempData["CargoError"] = result?.Error ?? "Durum sorgulanamadı.";
+        }
+        catch (HttpRequestException)
+        {
+            TempData["CargoError"] = "Durum sorgulanırken API bağlantısı kurulamadı.";
+        }
+
+        return RedirectToAction(nameof(Order), new { orderCode });
+    }
+
     [HttpGet]
     public async Task<IActionResult> Label(Guid id, CancellationToken cancellationToken)
     {

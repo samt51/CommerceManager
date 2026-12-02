@@ -79,7 +79,15 @@ builder.Services.AddHttpClient<
     CommerceManager.Application.Integrations.Trendyol.ITrendyolInventoryReader,
     CommerceManager.Infrastructure.Integrations.Trendyol.TrendyolInventoryReader>();
 
+builder.Services.AddHostedService<CommerceManager.Api.Cargo.ArasAutoShipWorker>();
+
 builder.Services.AddHttpClient<CommerceManager.Infrastructure.Integrations.Aras.ArasCargoClient>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(60);
+    client.DefaultRequestHeaders.UserAgent.ParseAdd("CommerceManager");
+});
+
+builder.Services.AddHttpClient<CommerceManager.Infrastructure.Integrations.Aras.ArasTrackingClient>(client =>
 {
     client.Timeout = TimeSpan.FromSeconds(60);
     client.DefaultRequestHeaders.UserAgent.ParseAdd("CommerceManager");

@@ -41,6 +41,15 @@ public sealed class CargoShipment
 
     public DateTimeOffset? LastCheckedAt { get; private set; }
 
+    /// <summary>Kapıda ödeme tutarı; tahsilatsız gönderide boş.</summary>
+    public decimal? CodAmount { get; private set; }
+
+    /// <summary>Kapıda tahsilat şekli: "Nakit" veya "Kredi Kartı".</summary>
+    public string? CodCollection { get; private set; }
+
+    /// <summary>Gönderi otomatik mi açıldı, elle mi?</summary>
+    public bool IsAutomatic { get; private set; }
+
     public DateTimeOffset CreatedAt { get; private set; }
 
     public DateTimeOffset? CancelledAt { get; private set; }
@@ -59,7 +68,10 @@ public sealed class CargoShipment
         string receiverTown,
         bool success,
         string? resultCode,
-        string? resultMessage)
+        string? resultMessage,
+        decimal? codAmount = null,
+        string? codCollection = null,
+        bool isAutomatic = false)
     {
         if (string.IsNullOrWhiteSpace(orderCode))
             throw new ArgumentException("Order code is required.", nameof(orderCode));
@@ -79,6 +91,9 @@ public sealed class CargoShipment
             Status = success ? CargoShipmentStatus.Sent : CargoShipmentStatus.Failed,
             ResultCode = resultCode,
             ResultMessage = resultMessage,
+            CodAmount = codAmount,
+            CodCollection = codCollection,
+            IsAutomatic = isAutomatic,
             CreatedAt = DateTimeOffset.UtcNow
         };
     }

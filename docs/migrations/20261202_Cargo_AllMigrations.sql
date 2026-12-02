@@ -43,6 +43,15 @@ CREATE INDEX [IX_CargoShipments_OrderCode] ON [CargoShipments] ([OrderCode]);
 INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
 VALUES (N'20261202181302_AddCargoShipments', N'9.0.9');
 
+ALTER TABLE [CargoShipments] ADD [CodAmount] decimal(18,2) NULL;
+
+ALTER TABLE [CargoShipments] ADD [CodCollection] nvarchar(20) NULL;
+
+ALTER TABLE [CargoShipments] ADD [IsAutomatic] bit NOT NULL DEFAULT CAST(0 AS bit);
+
+INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+VALUES (N'20261202184950_AddCargoCodAndAutomatic', N'9.0.9');
+
 COMMIT;
 GO
 

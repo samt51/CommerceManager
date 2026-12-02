@@ -94,6 +94,11 @@
                         <td data-label="Alıcı">
                             <strong>@s.ReceiverName</strong>
                             <div class="order-external-id">@s.Town / @s.City</div>
+                            <div class="order-external-id">@(s.IsAutomatic ? "Otomatik açıldı" : "Elle açıldı")</div>
+                            @if (s.CodAmount is not null)
+                            {
+                                <div class="order-external-id">Kapıda ödeme: @TurkishMoney.Format(s.CodAmount.Value) (@s.CodCollection)</div>
+                            }
                         </td>
                         <td data-label="Koli">@s.PieceCount</td>
                         <td data-label="Durum">
@@ -120,11 +125,20 @@
                             {
                                 <span class="order-external-id">Şube irsaliye kesince oluşur</span>
                             }
+                            @if (!string.IsNullOrWhiteSpace(s.LastStatus))
+                            {
+                                <div class="order-external-id">@s.LastStatus</div>
+                            }
                         </td>
                         <td data-label="" class="order-actions-cell">
                             @if (s.Status == "Sent")
                             {
                                 <a class="order-detail-button" target="_blank" href="@Url.Action("Label", "Cargo", new { id = s.Id })">Etiket yazdır</a>
+                                <form method="post" asp-controller="Cargo" asp-action="Refresh" style="display:inline">
+                                    <input type="hidden" name="id" value="@s.Id" />
+                                    <input type="hidden" name="orderCode" value="@orderCode" />
+                                    <button type="submit" class="profile-secondary-button">Durumu yenile</button>
+                                </form>
                                 <form method="post" asp-controller="Cargo" asp-action="Cancel" style="display:inline"
                                       onsubmit="return confirm('Bu gönderi Aras\'ta iptal edilecek. Emin misin?');">
                                     <input type="hidden" name="id" value="@s.Id" />

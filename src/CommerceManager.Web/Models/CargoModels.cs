@@ -12,6 +12,9 @@ public sealed class CargoShipmentRow
     public int PieceCount { get; set; }
     public string? TrackingNumber { get; set; }
     public string? LastStatus { get; set; }
+    public decimal? CodAmount { get; set; }
+    public string? CodCollection { get; set; }
+    public bool IsAutomatic { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
 }
 

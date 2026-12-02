@@ -17,6 +17,9 @@ public sealed record CargoShipmentView(
     int PieceCount,
     string? TrackingNumber,
     string? LastStatus,
+    decimal? CodAmount,
+    string? CodCollection,
+    bool IsAutomatic,
     DateTimeOffset CreatedAt);
 
 public sealed record CargoActionResult(bool Success, string? Error, CargoShipmentView? Shipment);
@@ -35,9 +38,13 @@ public sealed record CargoLabelPiece(int Index, string Barcode);
 public sealed class ArasShipmentService(
     AppDbContext db,
     ArasCargoClient aras,
-    TSoftOrderLookup tsoft)
+    ArasTrackingClient tracking,
+    TSoftOrderLookup tsoft,
+    TSoftProductDesi productDesi)
 {
     private const string Carrier = "Aras";
+    private const int MaxAutoFailures = 5;
+    private static readonly TimeSpan AutoRetryGap = TimeSpan.FromMinutes(10);
     private static readonly CultureInfo Tr = new("tr-TR");
 
     public async Task<IReadOnlyList<CargoShipmentView>> ListAsync(
@@ -52,6 +59,7 @@ public sealed class ArasShipmentService(
         return rows.Select(View).ToList();
     }
 
+    /// <summary>Elle: kullanıcının girdiği koli sayısı, kg ve desi ile.</summary>
     public async Task<CargoActionResult> CreateAsync(
         string orderCode,
         int pieceCount,
@@ -68,17 +76,8 @@ public sealed class ArasShipmentService(
             return Fail("Koli ağırlığı (kg) 0'dan büyük olmalı.");
         if (desiPerPiece < 0 || desiPerPiece > 999)
             return Fail("Desi 0 ile 999 arasında olmalı.");
-        if (!aras.IsConfigured)
-            return Fail("Aras Kargo ayarları yapılmamış (Aras:ServiceUrl, UserName, Password).");
 
-        var previous = await db.CargoShipments
-            .Where(x => x.OrderCode == orderCode)
-            .Select(x => x.Status)
-            .ToListAsync(cancellationToken);
-        if (previous.Contains(CargoShipmentStatus.Sent))
-            return Fail("Bu sipariş için aktif bir Aras gönderisi var. Yeniden oluşturmadan önce iptal edin.");
-
-        TSoftDelivery? order;
+        TSoftCargoOrder? order;
         try
         {
             order = await tsoft.FindAsync(orderCode, cancellationToken);
@@ -90,11 +89,77 @@ public sealed class ArasShipmentService(
 
         if (order is null)
             return Fail($"T-Soft'ta {orderCode} kodlu sipariş bulunamadı.");
+
+        return await CreateCoreAsync(
+            order, pieceCount, weightPerPiece, desiPerPiece, automatic: false, cancellationToken);
+    }
+
+    /// <summary>
+    /// Otomatik: tek koli, desi = T-Soft ürünlerindeki desilerin (adetle çarpılmış) toplamı.
+    /// Ağırlık için ürün kg'ı T-Soft'ta boş olduğundan desi değeri kullanılır.
+    /// </summary>
+    public async Task<CargoActionResult> CreateAutoAsync(
+        TSoftCargoOrder order,
+        CancellationToken cancellationToken)
+    {
+        decimal total;
+        try
+        {
+            total = await productDesi.TotalForAsync(order.Lines, cancellationToken);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+        {
+            return Fail("Ürün desisi okunamadı: " + ex.Message);
+        }
+
+        var desi = Math.Max(1m, Math.Round(total, 2));
+        return await CreateCoreAsync(order, 1, desi, desi, automatic: true, cancellationToken);
+    }
+
+    /// <summary>
+    /// Otomatik denemeye izin var mı? Aktif ya da kullanıcının elle iptal ettiği siparişe
+    /// dokunmaz; hatalı denemeleri 10 dakika arayla en fazla 5 kez tekrarlar.
+    /// </summary>
+    public async Task<bool> CanAutoAttemptAsync(string orderCode, CancellationToken cancellationToken)
+    {
+        var rows = await db.CargoShipments.AsNoTracking()
+            .Where(x => x.OrderCode == orderCode)
+            .Select(x => new { x.Status, x.CreatedAt })
+            .ToListAsync(cancellationToken);
+
+        if (rows.Any(x => x.Status is CargoShipmentStatus.Sent or CargoShipmentStatus.Cancelled))
+            return false;
+
+        var failed = rows.Where(x => x.Status == CargoShipmentStatus.Failed).ToList();
+        if (failed.Count >= MaxAutoFailures)
+            return false;
+
+        return failed.Count == 0 ||
+               DateTimeOffset.UtcNow - failed.Max(x => x.CreatedAt) >= AutoRetryGap;
+    }
+
+    private async Task<CargoActionResult> CreateCoreAsync(
+        TSoftCargoOrder order,
+        int pieceCount,
+        decimal weightPerPiece,
+        decimal desiPerPiece,
+        bool automatic,
+        CancellationToken cancellationToken)
+    {
+        if (!aras.IsConfigured)
+            return Fail("Aras Kargo ayarları yapılmamış (Aras:ServiceUrl, UserName, Password).");
         if (order.IsCancelled)
             return Fail("İptal edilmiş sipariş için gönderi oluşturulamaz.");
 
-        var now = DateTime.UtcNow;
-        var stamp = now.ToString("yyMMddHHmmss", CultureInfo.InvariantCulture);
+        var orderCode = order.OrderCode;
+        var previous = await db.CargoShipments
+            .Where(x => x.OrderCode == orderCode)
+            .Select(x => x.Status)
+            .ToListAsync(cancellationToken);
+        if (previous.Contains(CargoShipmentStatus.Sent))
+            return Fail("Bu sipariş için aktif bir Aras gönderisi var. Yeniden oluşturmadan önce iptal edin.");
+
+        var stamp = DateTime.UtcNow.ToString("yyMMddHHmmss", CultureInfo.InvariantCulture);
         var attempt = previous.Count;
         var integrationCode = Cut(attempt == 0 ? orderCode : $"{orderCode}-{attempt + 1}", 32);
         var waybill = $"CM{stamp}";
@@ -103,6 +168,11 @@ public sealed class ArasShipmentService(
         var city = order.City.Trim().ToUpper(Tr);
         var town = order.Town.Trim().ToUpper(Tr);
         var phone = ArasCargoClient.NormalizePhone(order.Phone);
+
+        decimal? codAmount = order.IsCashOnDelivery && order.Total > 0
+            ? Math.Round(order.Total, 2)
+            : null;
+        var codByCard = order.CollectsByCard;
 
         var pieces = Enumerable.Range(1, pieceCount)
             .Select(i => new ArasPiece(
@@ -122,7 +192,13 @@ public sealed class ArasShipmentService(
             city,
             town,
             pieces,
-            Cut($"Sipariş {orderCode}", 255)), cancellationToken);
+            Cut($"Sipariş {orderCode}", 255),
+            codAmount,
+            codByCard), cancellationToken);
+
+        // Geçici bağlantı hatasında kayıt yazma; otomatik tur bir sonraki turda yeniden dener.
+        if (result.Code == "ERR")
+            return Fail(result.Message);
 
         var shipment = CargoShipment.Create(
             Carrier,
@@ -136,7 +212,10 @@ public sealed class ArasShipmentService(
             Cut(town, 40),
             result.Success,
             Cut(result.Code, 20),
-            Cut(result.Message, 500));
+            Cut(result.Message, 500),
+            codAmount,
+            codAmount is null ? null : codByCard ? "Kredi Kartı" : "Nakit",
+            automatic);
 
         for (var i = 0; i < pieces.Count; i++)
             shipment.AddPiece(i + 1, pieces[i].Barcode, pieces[i].Weight, pieces[i].Desi);
@@ -181,6 +260,42 @@ public sealed class ArasShipmentService(
         return new CargoActionResult(true, null, View(shipment));
     }
 
+    public async Task<CargoActionResult> RefreshAsync(
+        Guid id,
+        CancellationToken cancellationToken)
+    {
+        var shipment = await db.CargoShipments
+            .Include(x => x.Pieces)
+            .FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
+        if (shipment is null)
+            return Fail("Gönderi bulunamadı.");
+        if (shipment.Status != CargoShipmentStatus.Sent)
+            return Fail("Yalnızca Aras'a iletilmiş gönderilerin durumu sorgulanabilir.");
+        if (!tracking.IsConfigured)
+            return Fail("Aras sorgulama ayarları yapılmamış (Aras:QueryUrl, QueryUserName, QueryPassword, CustomerCode).");
+
+        ArasTracking result;
+        try
+        {
+            result = await tracking.QueryAsync(shipment.IntegrationCode, cancellationToken);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException
+                                       or TaskCanceledException)
+        {
+            return Fail("Aras sorgulama servisine ulaşılamadı: " + ex.Message);
+        }
+
+        var status = result.Found
+            ? result.StatusText ?? "Durum bilgisi yok"
+            : "Aras şubesi henüz irsaliye kesmedi";
+        if (result.Found && !string.IsNullOrWhiteSpace(result.DeliveredAt))
+            status = $"{status} ({result.DeliveredAt})";
+
+        shipment.ApplyTracking(Cut(result.TrackingNumber, 64), Cut(status, 200));
+        await db.SaveChangesAsync(cancellationToken);
+        return new CargoActionResult(true, null, View(shipment));
+    }
+
     public async Task<CargoLabel?> LabelAsync(Guid id, CancellationToken cancellationToken)
     {
         var s = await db.CargoShipments.AsNoTracking()
@@ -192,7 +307,8 @@ public sealed class ArasShipmentService(
         return new CargoLabel(
             s.OrderCode, s.ReceiverName, s.ReceiverPhone, s.ReceiverAddress,
             s.ReceiverCity, s.ReceiverTown,
-            s.Pieces.OrderBy(p => p.Index).Select(p => new CargoLabelPiece(p.Index, p.Barcode)).ToList());
+            s.Pieces.OrderBy(p => p.Index)
+                .Select(p => new CargoLabelPiece(p.Index, p.Barcode)).ToList());
     }
 
     private async Task<ArasResult> SafeSendAsync(
@@ -229,5 +345,8 @@ public sealed class ArasShipmentService(
         s.Pieces.Count,
         s.TrackingNumber,
         s.LastStatus,
+        s.CodAmount,
+        s.CodCollection,
+        s.IsAutomatic,
         s.CreatedAt);
 }

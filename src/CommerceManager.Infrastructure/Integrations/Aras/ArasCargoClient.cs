@@ -21,14 +21,16 @@ public sealed record ArasShipment(
     string City,
     string Town,
     IReadOnlyList<ArasPiece> Pieces,
-    string? Description = null);
+    string? Description = null,
+    decimal? CodAmount = null,
+    bool CodByCard = false);
 
 public sealed record ArasResult(bool Success, string Code, string Message);
 
 /// <summary>
 /// Aras Kargo sevkiyat web servisi (SetOrder / CancelDispatch / GetOrderWithIntegrationCode).
 /// Ayarlar: Aras:ServiceUrl, Aras:UserName, Aras:Password.
-/// Tahsilatlı (kapıda ödeme) gönderi bilerek desteklenmiyor.
+/// Tahsilatlı (kapıda ödeme) gönderi: CodAmount verilirse IsCod=1 gönderilir.
 /// </summary>
 public sealed class ArasCargoClient(HttpClient http, IConfiguration configuration)
 {
@@ -53,6 +55,7 @@ public sealed class ArasCargoClient(HttpClient http, IConfiguration configuratio
         var inv = CultureInfo.InvariantCulture;
         var totalWeight = shipment.Pieces.Sum(x => x.Weight);
         var totalDesi = shipment.Pieces.Sum(x => x.Desi);
+        var isCod = shipment.CodAmount is > 0;
 
         var order = new XElement(Tns + "Order",
             El("UserName", user),
@@ -67,11 +70,14 @@ public sealed class ArasCargoClient(HttpClient http, IConfiguration configuratio
             El("VolumetricWeight", totalDesi.ToString("0.###", inv)),
             El("Weight", totalWeight.ToString("0.###", inv)),
             El("PieceCount", shipment.Pieces.Count.ToString(inv)),
+            isCod ? El("CodAmount", shipment.CodAmount!.Value.ToString("0.00", inv)) : null,
+            isCod ? El("CodCollectionType", shipment.CodByCard ? "1" : "0") : null,
+            isCod ? El("CodBillingType", "0") : null,
             El("IntegrationCode", shipment.IntegrationCode),
             El("Description", Cut(shipment.Description, 255)),
             El("PayorTypeCode", "1"), // gönderici öder
             El("IsWorldWide", "0"),
-            El("IsCod", "0"),
+            El("IsCod", isCod ? "1" : "0"),
             new XElement(Tns + "PieceDetails",
                 shipment.Pieces.Select(p => new XElement(Tns + "PieceDetail",
                     El("VolumetricWeight", p.Desi.ToString("0.###", inv)),

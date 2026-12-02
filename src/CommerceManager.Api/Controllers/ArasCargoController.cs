@@ -48,6 +48,13 @@ public sealed class ArasCargoController(ArasShipmentService shipments) : Control
         return result.Success ? Ok(result) : BadRequest(result);
     }
 
+    [HttpPost("shipments/{id:guid}/refresh")]
+    public async Task<IActionResult> Refresh(Guid id, CancellationToken cancellationToken)
+    {
+        var result = await shipments.RefreshAsync(id, cancellationToken);
+        return result.Success ? Ok(result) : BadRequest(result);
+    }
+
     [HttpGet("shipments/{id:guid}/label")]
     public async Task<IActionResult> Label(Guid id, CancellationToken cancellationToken)
     {
