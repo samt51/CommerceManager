@@ -88,6 +88,11 @@ builder.Services.AddHttpClient<CommerceManager.Infrastructure.Integrations.Aras.
     client.DefaultRequestHeaders.UserAgent.ParseAdd("CommerceManager");
 });
 
+builder.Services.AddHttpClient<CommerceManager.Infrastructure.Integrations.Netgsm.NetgsmClient>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(30);
+});
+
 builder.Services.AddHttpClient<CommerceManager.Infrastructure.Integrations.Aras.ArasTrackingClient>(client =>
 {
     client.Timeout = TimeSpan.FromSeconds(60);

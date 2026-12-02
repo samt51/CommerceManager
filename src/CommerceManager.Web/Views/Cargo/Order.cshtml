@@ -129,6 +129,14 @@
                             {
                                 <div class="order-external-id">@s.LastStatus</div>
                             }
+                            @if (s.SmsSentAt is not null)
+                            {
+                                <div class="order-external-id">Müşteri SMS'i gönderildi (@s.SmsSentAt.Value.ToTurkeyTime().ToString("dd.MM.yyyy HH:mm"))</div>
+                            }
+                            else if (!string.IsNullOrWhiteSpace(s.SmsResult))
+                            {
+                                <div class="order-external-id">SMS: @s.SmsResult</div>
+                            }
                             @if (s.TSoftNotifiedAt is not null)
                             {
                                 <div class="order-external-id">T-Soft: Kargoya verildi (@s.TSoftNotifiedAt.Value.ToTurkeyTime().ToString("dd.MM.yyyy HH:mm"))</div>
@@ -147,6 +155,15 @@
                                     <input type="hidden" name="orderCode" value="@orderCode" />
                                     <button type="submit" class="profile-secondary-button">Durumu yenile</button>
                                 </form>
+                                @if (!string.IsNullOrWhiteSpace(s.TrackingNumber) && s.SmsSentAt is null)
+                                {
+                                    <form method="post" asp-controller="Cargo" asp-action="SendSms" style="display:inline"
+                                          onsubmit="return confirm('Müşteriye Aras takip SMS\'i şimdi gönderilecek. Emin misin?');">
+                                        <input type="hidden" name="id" value="@s.Id" />
+                                        <input type="hidden" name="orderCode" value="@orderCode" />
+                                        <button type="submit" class="profile-secondary-button">Müşteriye SMS gönder</button>
+                                    </form>
+                                }
                                 @if (!string.IsNullOrWhiteSpace(s.TrackingNumber) && s.TSoftNotifiedAt is null)
                                 {
                                     <form method="post" asp-controller="Cargo" asp-action="NotifyTSoft" style="display:inline"

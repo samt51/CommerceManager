@@ -17,6 +17,8 @@ public sealed class CargoShipmentRow
     public bool IsAutomatic { get; set; }
     public DateTimeOffset? TSoftNotifiedAt { get; set; }
     public string? TSoftNotifyMessage { get; set; }
+    public DateTimeOffset? SmsSentAt { get; set; }
+    public string? SmsResult { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
 }
 

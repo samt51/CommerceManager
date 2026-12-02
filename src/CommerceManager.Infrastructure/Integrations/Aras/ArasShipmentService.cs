@@ -1,5 +1,6 @@
 using System.Globalization;
 using CommerceManager.Domain.Cargo;
+using CommerceManager.Infrastructure.Integrations.Netgsm;
 using CommerceManager.Infrastructure.Integrations.TSoft;
 using CommerceManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -23,6 +24,8 @@ public sealed record CargoShipmentView(
     bool IsAutomatic,
     DateTimeOffset? TSoftNotifiedAt,
     string? TSoftNotifyMessage,
+    DateTimeOffset? SmsSentAt,
+    string? SmsResult,
     DateTimeOffset CreatedAt);
 
 public sealed record CargoActionResult(bool Success, string? Error, CargoShipmentView? Shipment);
@@ -74,8 +77,13 @@ public sealed class ArasShipmentService(
     TSoftOrderLookup tsoft,
     TSoftProductDesi productDesi,
     TSoftOrderUpdater tsoftUpdater,
+    NetgsmClient netgsm,
     IConfiguration configuration)
 {
+    private const string DefaultSmsTemplate =
+        "Sayin {AD}, {SIPARIS_NO} numarali siparisiniz Aras Kargo ile kargoya teslim edilmistir. " +
+        "Takip No: {TAKIP_NO} Kargo takibi: {TAKIP_URL} {MARKA}";
+
     private const string Carrier = "Aras";
     private const int MaxAutoFailures = 5;
     private static readonly TimeSpan AutoRetryGap = TimeSpan.FromMinutes(10);
@@ -548,8 +556,9 @@ public sealed class ArasShipmentService(
     /// Arka plan turu: takip numarası henüz gelmemiş gönderileri Aras'tan sorgular (10 dakikada
     /// bir), numara gelmiş ve T-Soft'a bildirilmemiş olanları (en çok 5 deneme) bildirir.
     /// </summary>
-    public async Task<(int Refreshed, int Notified)> SyncAsync(
+    public async Task<(int Refreshed, int Notified, int SmsSent)> SyncAsync(
         bool notifyTSoft,
+        bool sendSms,
         CancellationToken cancellationToken)
     {
         var since = DateTimeOffset.UtcNow.AddDays(-14);
@@ -586,7 +595,138 @@ public sealed class ArasShipmentService(
             }
         }
 
-        return (refreshed, notified);
+        var smsSent = sendSms ? await SendPendingSmsAsync(since, cancellationToken) : 0;
+        return (refreshed, notified, smsSent);
+    }
+
+    /// <summary>
+    /// Takip numarası oluşmuş gönderilerden, T-Soft'ta sipariş "Kargoya Verildi" (6) durumundakilere
+    /// müşteri SMS'i gönderir. Teslim edilmiş ya da iptal edilmiş siparişlere göndermez.
+    /// </summary>
+    private async Task<int> SendPendingSmsAsync(DateTimeOffset since, CancellationToken cancellationToken)
+    {
+        var pending = await db.CargoShipments
+            .Where(x => x.Status == CargoShipmentStatus.Sent && x.CreatedAt >= since &&
+                        x.TrackingNumber != null && x.SmsSentAt == null && x.SmsAttempts < 5)
+            .ToListAsync(cancellationToken);
+        if (pending.Count == 0)
+            return 0;
+
+        IReadOnlyList<TSoftCargoOrder> orders;
+        try
+        {
+            orders = await tsoft.ListRecentAsync(400, cancellationToken);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+        {
+            return 0;
+        }
+
+        var sent = 0;
+        foreach (var shipment in pending)
+        {
+            var order = orders.FirstOrDefault(o => string.Equals(
+                o.OrderCode, shipment.OrderCode, StringComparison.OrdinalIgnoreCase));
+            if (order is null)
+                continue;
+
+            if (order.IsCancelled || order.StatusId == "8")
+            {
+                shipment.SkipSms("Sipariş teslim edilmiş ya da iptal; SMS gönderilmedi.");
+                await db.SaveChangesAsync(cancellationToken);
+                continue;
+            }
+
+            if (order.StatusId != "6")
+                continue; // personel henüz "Kargoya Verildi" yapmadı
+
+            var (success, message) = await TrySendSmsAsync(shipment, order, cancellationToken);
+            shipment.RecordSms(success, message);
+            await db.SaveChangesAsync(cancellationToken);
+            if (success)
+                sent++;
+        }
+
+        return sent;
+    }
+
+    private async Task<(bool Success, string Message)> TrySendSmsAsync(
+        CargoShipment shipment,
+        TSoftCargoOrder order,
+        CancellationToken cancellationToken)
+    {
+        if (!netgsm.IsConfigured)
+            return (false, "NetGSM ayarları yapılmamış (Netgsm:UserCode, Password, Header).");
+
+        var phone = ArasCargoClient.NormalizePhone(order.Phone);
+        if (phone.Length != 10 || phone[0] != '5')
+            return (false, "Alıcı telefonu bir cep telefonu değil; SMS gönderilemedi.");
+
+        var template = configuration["Aras:Sms:Template"] is { Length: > 0 } t ? t : DefaultSmsTemplate;
+        var brand = configuration["Aras:Sms:Brand"] is { Length: > 0 } b ? b : "Zegpar Home";
+        var trackingUrl =
+            $"https://kargotakip.araskargo.com.tr/mainpage.aspx?code={Uri.EscapeDataString(shipment.TrackingNumber!)}";
+
+        var message = template
+            .Replace("{AD}", order.Name.Trim())
+            .Replace("{SIPARIS_NO}", shipment.OrderCode)
+            .Replace("{TAKIP_NO}", shipment.TrackingNumber)
+            .Replace("{TAKIP_URL}", trackingUrl)
+            .Replace("{MARKA}", brand);
+
+        try
+        {
+            var result = await netgsm.SendAsync(phone, message, cancellationToken);
+            return result.Success
+                ? (true, "Gönderildi")
+                : (false, $"NetGSM reddetti ({result.Code}): {result.Message}");
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException
+                                       or TaskCanceledException)
+        {
+            return (false, "NetGSM'e ulaşılamadı: " + ex.Message);
+        }
+    }
+
+    /// <summary>Elle: müşteriye Aras takip SMS'ini şimdi gönderir (durum kontrolü yapmaz).</summary>
+    public async Task<CargoActionResult> SendCustomerSmsAsync(
+        Guid id,
+        CancellationToken cancellationToken)
+    {
+        var shipment = await db.CargoShipments
+            .Include(x => x.Pieces)
+            .FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
+        if (shipment is null)
+            return Fail("Gönderi bulunamadı.");
+        if (shipment.Status != CargoShipmentStatus.Sent)
+            return Fail("Yalnızca Aras'a iletilmiş gönderiler için SMS gönderilebilir.");
+        if (string.IsNullOrWhiteSpace(shipment.TrackingNumber))
+            return Fail("Aras takip numarası henüz oluşmadı. Şube irsaliye kesince 'Durumu yenile' ile numarayı alın.");
+        if (shipment.SmsSentAt is not null)
+            return Fail("Bu gönderi için müşteriye SMS zaten gönderildi.");
+
+        TSoftCargoOrder? order;
+        try
+        {
+            order = (await tsoft.ListRecentAsync(400, cancellationToken))
+                .FirstOrDefault(o => string.Equals(
+                    o.OrderCode, shipment.OrderCode, StringComparison.OrdinalIgnoreCase));
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+        {
+            return Fail("T-Soft'tan sipariş okunamadı: " + ex.Message);
+        }
+
+        if (order is null)
+            return Fail($"T-Soft'ta {shipment.OrderCode} kodlu sipariş bulunamadı.");
+
+        var (success, message) = await TrySendSmsAsync(shipment, order, cancellationToken);
+        shipment.RecordSms(success, message);
+        await db.SaveChangesAsync(cancellationToken);
+
+        return success
+            ? new CargoActionResult(true, null, View(shipment))
+            : Fail(message);
     }
 
     public async Task<CargoLabel?> LabelAsync(Guid id, CancellationToken cancellationToken)
@@ -645,5 +785,7 @@ public sealed class ArasShipmentService(
         s.IsAutomatic,
         s.TSoftNotifiedAt,
         s.TSoftNotifyMessage,
+        s.SmsSentAt,
+        s.SmsResult,
         s.CreatedAt);
 }

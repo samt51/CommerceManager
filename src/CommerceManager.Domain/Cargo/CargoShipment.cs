@@ -57,6 +57,13 @@ public sealed class CargoShipment
 
     public int TSoftNotifyAttempts { get; private set; }
 
+    /// <summary>Müşteriye Aras takip SMS'i gönderildiği an (NetGSM).</summary>
+    public DateTimeOffset? SmsSentAt { get; private set; }
+
+    public string? SmsResult { get; private set; }
+
+    public int SmsAttempts { get; private set; }
+
     public DateTimeOffset CreatedAt { get; private set; }
 
     public DateTimeOffset? CancelledAt { get; private set; }
@@ -114,6 +121,23 @@ public sealed class CargoShipment
         ResultCode = code;
         ResultMessage = message;
         CancelledAt = DateTimeOffset.UtcNow;
+    }
+
+    public void RecordSms(bool success, string? result)
+    {
+        SmsAttempts++;
+        SmsResult = string.IsNullOrWhiteSpace(result)
+            ? null
+            : result.Length > 500 ? result[..500] : result;
+        if (success)
+            SmsSentAt = DateTimeOffset.UtcNow;
+    }
+
+    /// <summary>SMS gönderilmeyecek (ör. sipariş teslim edilmiş); otomatik denemeler durur.</summary>
+    public void SkipSms(string reason)
+    {
+        SmsAttempts = 5;
+        SmsResult = reason.Length > 500 ? reason[..500] : reason;
     }
 
     public void RecordTSoftNotify(bool success, string? message)

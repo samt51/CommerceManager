@@ -60,6 +60,14 @@ public sealed class ArasCargoController(
         return result.Success ? Ok(result) : BadRequest(result);
     }
 
+    /// <summary>Müşteriye Aras takip SMS'ini (NetGSM) elle gönderir.</summary>
+    [HttpPost("shipments/{id:guid}/send-sms")]
+    public async Task<IActionResult> SendSms(Guid id, CancellationToken cancellationToken)
+    {
+        var result = await shipments.SendCustomerSmsAsync(id, cancellationToken);
+        return result.Success ? Ok(result) : BadRequest(result);
+    }
+
     [HttpPost("shipments/{id:guid}/refresh")]
     public async Task<IActionResult> Refresh(Guid id, CancellationToken cancellationToken)
     {

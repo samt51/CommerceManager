@@ -130,6 +130,33 @@ public sealed class CargoController(IHttpClientFactory httpClientFactory) : Cont
 
     [HttpPost]
     [ValidateAntiForgeryToken]
+    public async Task<IActionResult> SendSms(
+        Guid id,
+        string orderCode,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var response = await httpClientFactory.CreateClient("api")
+                .PostAsync($"api/cargo/aras/shipments/{id}/send-sms", null, cancellationToken);
+            var result = await response.Content
+                .ReadFromJsonAsync<CargoActionResultDto>(cancellationToken);
+
+            if (response.IsSuccessStatusCode && result is { Success: true })
+                TempData["SuccessMessage"] = "Müşteriye Aras takip SMS'i gönderildi.";
+            else
+                TempData["CargoError"] = result?.Error ?? "SMS gönderilemedi.";
+        }
+        catch (HttpRequestException)
+        {
+            TempData["CargoError"] = "SMS gönderilirken API bağlantısı kurulamadı.";
+        }
+
+        return RedirectToAction(nameof(Order), new { orderCode });
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
     public async Task<IActionResult> NotifyTSoft(
         Guid id,
         string orderCode,
