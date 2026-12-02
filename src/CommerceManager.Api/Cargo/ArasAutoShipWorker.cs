@@ -5,14 +5,15 @@ using CommerceManager.Infrastructure.Integrations.TSoft;
 namespace CommerceManager.Api.Cargo;
 
 /// <summary>
-/// T-Soft'ta bir sipariş "Kargoya Verildi" durumuna geçince Aras gönderisi açar.
+/// T-Soft'ta bir sipariş "Kargo Hazır" (id 5) durumuna geçince Aras gönderisi açar. Son müşteri kargo
+/// seçmez, tüm siparişler Aras ile gider; T-Soft'taki kargo firması alanı bilerek yok sayılır.
 ///
 /// Varsayılan olarak KAPALI. Açmak için:
 ///   Aras__AutoShip__Enabled=true
 ///   Aras__AutoShip__Since=2026-12-03T09:00:00+03:00   (bu andan önce güncellenen siparişlere dokunmaz)
 /// İsteğe bağlı:
 ///   Aras__AutoShip__IntervalSeconds=120
-///   Aras__AutoShip__TriggerStatusIds=6                (T-Soft durum id'leri, virgülle; 6=Kargoya Verildi, 5=Kargo Hazır)
+///   Aras__AutoShip__TriggerStatusIds=5                (T-Soft durum id'leri, virgülle; 5=Kargo Hazır varsayılan, 6=Kargoya Verildi)
 ///   Aras__AutoShip__RequireArasCargo=false            (true: T-Soft'ta kargo firması Aras olmalı)
 ///   Aras__AutoShip__MaxOrders=100
 ///
@@ -63,7 +64,7 @@ public sealed class ArasAutoShipWorker(
             return;
         }
 
-        var triggerStatuses = (configuration["Aras:AutoShip:TriggerStatusIds"] is { Length: > 0 } t ? t : "6")
+        var triggerStatuses = (configuration["Aras:AutoShip:TriggerStatusIds"] is { Length: > 0 } t ? t : "5")
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         var requireAras = string.Equals(configuration["Aras:AutoShip:RequireArasCargo"], "true",
             StringComparison.OrdinalIgnoreCase);
