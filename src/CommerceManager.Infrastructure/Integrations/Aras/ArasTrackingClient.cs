@@ -34,6 +34,12 @@ public sealed class ArasTrackingClient(
 
     public async Task<ArasTracking> QueryAsync(
         string integrationCode,
+        CancellationToken cancellationToken) =>
+        Parse(await QueryRawAsync(integrationCode, cancellationToken));
+
+    /// <summary>Servisin ham GetQueryJSON yanıtı (deneme/teşhis için).</summary>
+    public async Task<string?> QueryRawAsync(
+        string integrationCode,
         CancellationToken cancellationToken)
     {
         var login = new XElement("LoginInfo",
@@ -71,11 +77,10 @@ public sealed class ArasTrackingClient(
             throw new InvalidOperationException(
                 "Aras sorgulama servisi hata döndü (kullanıcı/şifre ya da müşteri kodunu kontrol edin).");
 
-        var json = doc.Descendants(Tns + "GetQueryJSONResult").FirstOrDefault()?.Value;
-        return Parse(json);
+        return doc.Descendants(Tns + "GetQueryJSONResult").FirstOrDefault()?.Value;
     }
 
-    internal ArasTracking Parse(string? json)
+    public ArasTracking Parse(string? json)
     {
         if (string.IsNullOrWhiteSpace(json))
             return new ArasTracking(false, null, null, null, null);
@@ -83,7 +88,31 @@ public sealed class ArasTrackingClient(
         try
         {
             using var doc = JsonDocument.Parse(json);
-            var row = FirstObject(doc.RootElement);
+            var root = doc.RootElement;
+
+            // Aras veriyi {"QueryResult": ...} içinde verir; kayıt yoksa QueryResult null'dır.
+            JsonDocument? inner = null;
+            if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("QueryResult", out var queryResult))
+            {
+                if (queryResult.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
+                    return new ArasTracking(false, null, null, null, null);
+
+                if (queryResult.ValueKind == JsonValueKind.String)
+                {
+                    var text = queryResult.GetString();
+                    if (string.IsNullOrWhiteSpace(text))
+                        return new ArasTracking(false, null, null, null, null);
+                    inner = JsonDocument.Parse(text);
+                    root = inner.RootElement;
+                }
+                else
+                {
+                    root = queryResult;
+                }
+            }
+
+            using var _ = inner;
+            var row = FirstObject(root);
             if (row is null)
                 return new ArasTracking(false, null, null, null, null);
 
