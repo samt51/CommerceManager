@@ -98,7 +98,7 @@
                     foreach (var row in Model.CashMovements)
                     {
                         <tr>
-                            <td>@row.OccurredAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</td>
+                            <td>@row.OccurredAt.ToTurkeyTime().ToString("dd.MM.yyyy HH:mm")</td>
                             <td>@row.DirectionText</td>
                             <td>@TurkishMoney.Format(row.Amount)</td>
                         </tr>

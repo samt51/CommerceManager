@@ -90,7 +90,7 @@
                 foreach (var s in Model)
                 {
                     <tr>
-                        <td data-label="Tarih">@s.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</td>
+                        <td data-label="Tarih">@s.CreatedAt.ToTurkeyTime().ToString("dd.MM.yyyy HH:mm")</td>
                         <td data-label="Alıcı">
                             <strong>@s.ReceiverName</strong>
                             <div class="order-external-id">@s.Town / @s.City</div>

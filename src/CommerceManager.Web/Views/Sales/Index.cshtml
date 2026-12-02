@@ -81,7 +81,7 @@
                 foreach (var item in Model.Items)
                 {
                     <tr>
-                        <td>@item.OccurredAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</td>
+                        <td>@item.OccurredAt.ToTurkeyTime().ToString("dd.MM.yyyy HH:mm")</td>
                         <td><strong>@item.ProductName</strong></td>
                         <td>@(string.IsNullOrWhiteSpace(item.CustomerName) ? "Perakende" : item.CustomerName)</td>
                         <td>@(string.IsNullOrWhiteSpace(item.CustomerPhone) ? "—" : item.CustomerPhone)</td>

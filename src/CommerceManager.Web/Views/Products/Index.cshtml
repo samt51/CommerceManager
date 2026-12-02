@@ -110,7 +110,7 @@
                             @(string.IsNullOrWhiteSpace(item.WebsiteBarcode) ? "—" : item.WebsiteBarcode)
                         </td>
                         <td data-label="Eklenme" class="order-date">
-                            @item.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm")
+                            @item.CreatedAt.ToTurkeyTime().ToString("dd.MM.yyyy HH:mm")
                         </td>
                         <td>
                             <button type="button"

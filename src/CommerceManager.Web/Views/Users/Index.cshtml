@@ -115,7 +115,7 @@
                             <td data-label="Son Giriş">
                                 <span class="users-last-login">
                                     @(user.LastLoginAt.HasValue
-                                        ? user.LastLoginAt.Value.ToLocalTime().ToString("dd.MM.yyyy HH:mm")
+                                        ? user.LastLoginAt.Value.ToTurkeyTime().ToString("dd.MM.yyyy HH:mm")
                                         : "Henüz giriş yapmadı")
                                 </span>
                             </td>

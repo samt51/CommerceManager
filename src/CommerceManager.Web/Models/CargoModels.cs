@@ -40,6 +40,8 @@ public sealed class CargoLabelDto
     public string City { get; set; } = string.Empty;
     public string Town { get; set; } = string.Empty;
     public List<CargoLabelPieceDto> Pieces { get; set; } = [];
+    public decimal? CodAmount { get; set; }
+    public string? CodCollection { get; set; }
 }
 
 public sealed class CreateCargoViewModel

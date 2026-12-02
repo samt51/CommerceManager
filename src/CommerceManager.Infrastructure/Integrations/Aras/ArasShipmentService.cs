@@ -31,7 +31,9 @@ public sealed record CargoLabel(
     string ReceiverAddress,
     string City,
     string Town,
-    IReadOnlyList<CargoLabelPiece> Pieces);
+    IReadOnlyList<CargoLabelPiece> Pieces,
+    decimal? CodAmount,
+    string? CodCollection);
 
 public sealed record CargoLabelPiece(int Index, string Barcode);
 
@@ -308,7 +310,9 @@ public sealed class ArasShipmentService(
             s.OrderCode, s.ReceiverName, s.ReceiverPhone, s.ReceiverAddress,
             s.ReceiverCity, s.ReceiverTown,
             s.Pieces.OrderBy(p => p.Index)
-                .Select(p => new CargoLabelPiece(p.Index, p.Barcode)).ToList());
+                .Select(p => new CargoLabelPiece(p.Index, p.Barcode)).ToList(),
+            s.CodAmount,
+            s.CodCollection);
     }
 
     private async Task<ArasResult> SafeSendAsync(

@@ -44,14 +44,14 @@
             <div class="profile-summary-info">
                 <div>
                     <span>Hesap Oluşturma</span>
-                    <strong>@Model.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy")</strong>
+                    <strong>@Model.CreatedAt.ToTurkeyTime().ToString("dd.MM.yyyy")</strong>
                 </div>
 
                 <div>
                     <span>Son Giriş</span>
                     <strong>
                         @(Model.LastLoginAt.HasValue
-                            ? Model.LastLoginAt.Value.ToLocalTime().ToString("dd.MM.yyyy HH:mm")
+                            ? Model.LastLoginAt.Value.ToTurkeyTime().ToString("dd.MM.yyyy HH:mm")
                             : "-")
                     </strong>
                 </div>

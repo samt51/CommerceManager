@@ -32,7 +32,7 @@
                 <span class="order-detail-meta-item">
                     <span class="order-detail-meta-icon">▣</span>
                     @(Model.OrderedAt
-                        .ToLocalTime()
+                        .ToTurkeyTime()
                         .ToString("dd.MM.yyyy HH:mm"))
                 </span>
 
@@ -185,7 +185,7 @@
                     <span>Sipariş Tarihi</span>
                     <strong>
                         @(Model.OrderedAt
-                            .ToLocalTime()
+                            .ToTurkeyTime()
                             .ToString("dd.MM.yyyy HH:mm"))
                     </strong>
                 </div>
@@ -195,7 +195,7 @@
                     <strong>
                         @(Model.ExternalLastModifiedAt.HasValue
                             ? Model.ExternalLastModifiedAt.Value
-                                .ToLocalTime()
+                                .ToTurkeyTime()
                                 .ToString("dd.MM.yyyy HH:mm")
                             : "-")
                     </strong>

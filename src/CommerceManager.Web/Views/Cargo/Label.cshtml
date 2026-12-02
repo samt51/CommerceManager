@@ -20,6 +20,8 @@
         .to .name { font-size: 16pt; font-weight: 700; margin: 1mm 0; }
         .to .addr { font-size: 11pt; line-height: 1.3; }
         .to .city { font-size: 14pt; font-weight: 700; margin-top: 2mm; }
+        .cod { border: 3px solid #000; padding: 3mm; text-align: center; font-size: 13pt; font-weight: 700; letter-spacing: .02em; }
+        .cod strong { display: block; font-size: 20pt; margin-top: 1mm; }
         .barcode { margin-top: auto; text-align: center; }
         .barcode svg { width: 100%; height: 30mm; }
         .meta { display: flex; justify-content: space-between; font-size: 10pt; }
@@ -41,6 +43,13 @@
                 <div class="city">@Model.Town / @Model.City</div>
                 <div class="addr">Tel: @Model.ReceiverPhone</div>
             </div>
+            @if (Model.CodAmount is not null)
+            {
+                <div class="cod">
+                    KAPIDA ÖDEME (@Model.CodCollection)
+                    <strong>@TurkishMoney.Format(Model.CodAmount.Value)</strong>
+                </div>
+            }
             <div class="barcode">
                 <svg class="bc" data-value="@piece.Barcode"></svg>
             </div>

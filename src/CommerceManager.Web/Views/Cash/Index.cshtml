@@ -107,7 +107,7 @@
                 foreach (var item in Model.Items)
                 {
                     <tr>
-                        <td>@item.OccurredAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</td>
+                        <td>@item.OccurredAt.ToTurkeyTime().ToString("dd.MM.yyyy HH:mm")</td>
                         <td>@item.DirectionText</td>
                         <td>@item.Description</td>
                         <td>@TurkishMoney.Format(item.Amount)</td>
