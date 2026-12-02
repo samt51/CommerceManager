@@ -1,3 +1,4 @@
+using CommerceManager.Domain.Cargo;
 using CommerceManager.Domain.Cash;
 using CommerceManager.Domain.Catalog;
 using CommerceManager.Domain.Integrations;
@@ -44,6 +45,10 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<CashMovement> CashMovements => Set<CashMovement>();
 
     public DbSet<RetailSale> RetailSales => Set<RetailSale>();
+
+    public DbSet<CargoShipment> CargoShipments => Set<CargoShipment>();
+
+    public DbSet<CargoShipmentPiece> CargoShipmentPieces => Set<CargoShipmentPiece>();
 
     public DbSet<User> Users => Set<User>();
     public DbSet<Role> Roles => Set<Role>();
@@ -545,5 +550,41 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
             .WithMany()
             .HasForeignKey(x => x.CatalogProductId)
             .OnDelete(DeleteBehavior.Restrict);
+
+
+        var cargoShipment = modelBuilder.Entity<CargoShipment>();
+
+        cargoShipment.HasKey(x => x.Id);
+
+        cargoShipment.Property(x => x.Carrier).HasMaxLength(20).IsRequired();
+        cargoShipment.Property(x => x.OrderCode).HasMaxLength(64).IsRequired();
+        cargoShipment.Property(x => x.IntegrationCode).HasMaxLength(32).IsRequired();
+        cargoShipment.Property(x => x.WaybillNumber).HasMaxLength(16).IsRequired();
+        cargoShipment.Property(x => x.ReceiverName).HasMaxLength(100).IsRequired();
+        cargoShipment.Property(x => x.ReceiverPhone).HasMaxLength(20).IsRequired();
+        cargoShipment.Property(x => x.ReceiverAddress).HasMaxLength(250).IsRequired();
+        cargoShipment.Property(x => x.ReceiverCity).HasMaxLength(40).IsRequired();
+        cargoShipment.Property(x => x.ReceiverTown).HasMaxLength(40).IsRequired();
+        cargoShipment.Property(x => x.Status).HasConversion<int>();
+        cargoShipment.Property(x => x.ResultCode).HasMaxLength(20);
+        cargoShipment.Property(x => x.ResultMessage).HasMaxLength(500);
+        cargoShipment.Property(x => x.TrackingNumber).HasMaxLength(64);
+        cargoShipment.Property(x => x.LastStatus).HasMaxLength(200);
+
+        cargoShipment.HasIndex(x => x.OrderCode);
+        cargoShipment.HasIndex(x => x.IntegrationCode);
+
+        cargoShipment.HasMany(x => x.Pieces)
+            .WithOne()
+            .HasForeignKey(x => x.CargoShipmentId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        var cargoPiece = modelBuilder.Entity<CargoShipmentPiece>();
+
+        cargoPiece.HasKey(x => x.Id);
+        cargoPiece.Property(x => x.Barcode).HasMaxLength(64).IsRequired();
+        cargoPiece.Property(x => x.Weight).HasPrecision(9, 3);
+        cargoPiece.Property(x => x.Desi).HasPrecision(9, 3);
+        cargoPiece.HasIndex(x => x.Barcode).IsUnique();
     }
 }

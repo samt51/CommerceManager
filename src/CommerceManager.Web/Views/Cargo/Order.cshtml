@@ -1,0 +1,142 @@
+@model List<CommerceManager.Web.Models.CargoShipmentRow>
+
+@{
+    var orderCode = (string)ViewBag.OrderCode;
+    ViewData["Title"] = "Aras Kargo";
+    var hasActive = Model.Any(x => x.Status == "Sent");
+}
+
+<div class="page-heading">
+    <div>
+        <h1>Aras Kargo</h1>
+        <p>Sipariş #@orderCode için gönderi oluştur, etiketi yazdır, gerekirse iptal et.</p>
+    </div>
+    <div class="heading-actions">
+        <a class="profile-secondary-button" href="/Orders?channel=website">← Siparişlere dön</a>
+    </div>
+</div>
+
+@if (TempData["SuccessMessage"] is string success)
+{
+    <div class="profile-alert profile-alert-success"><span>✓</span> @success</div>
+}
+@if (TempData["CargoError"] is string error)
+{
+    <div class="alert-error">@error</div>
+}
+@if (ViewBag.ApiError is not null)
+{
+    <div class="alert-error">@ViewBag.ApiError</div>
+}
+
+@if (!hasActive)
+{
+    <div class="panel" style="margin-bottom:20px">
+        <div class="panel-header">
+            <div>
+                <h2>Yeni Gönderi</h2>
+                <p>Alıcı ve adres bilgisi T-Soft siparişinden otomatik alınır. Ödeme gönderici tarafından yapılır.</p>
+            </div>
+        </div>
+
+        <form method="post" asp-controller="Cargo" asp-action="Create" style="padding:16px 20px">
+            <input type="hidden" name="OrderCode" value="@orderCode" />
+            <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-end">
+                <label style="display:flex;flex-direction:column;gap:6px">
+                    Koli sayısı
+                    <input type="number" name="PieceCount" value="1" min="1" max="20" class="filter-select" style="width:110px" />
+                </label>
+                <label style="display:flex;flex-direction:column;gap:6px">
+                    Koli başına kg
+                    <input type="text" name="WeightText" value="1" class="filter-select" style="width:110px" inputmode="decimal" />
+                </label>
+                <label style="display:flex;flex-direction:column;gap:6px">
+                    Koli başına desi
+                    <input type="text" name="DesiText" value="1" class="filter-select" style="width:110px" inputmode="decimal" />
+                </label>
+                <button type="submit" class="users-primary-button"><span>＋</span> Aras Gönderisi Oluştur</button>
+            </div>
+        </form>
+    </div>
+}
+
+<div class="panel">
+    <div class="panel-header">
+        <div>
+            <h2>Gönderiler</h2>
+            <p>@Model.Count kayıt</p>
+        </div>
+    </div>
+
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Tarih</th>
+                    <th>Alıcı</th>
+                    <th>Koli</th>
+                    <th>Durum</th>
+                    <th>Takip No</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+            @if (Model.Count == 0)
+            {
+                <tr><td colspan="6" class="empty">Bu sipariş için henüz gönderi yok.</td></tr>
+            }
+            else
+            {
+                foreach (var s in Model)
+                {
+                    <tr>
+                        <td data-label="Tarih">@s.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</td>
+                        <td data-label="Alıcı">
+                            <strong>@s.ReceiverName</strong>
+                            <div class="order-external-id">@s.Town / @s.City</div>
+                        </td>
+                        <td data-label="Koli">@s.PieceCount</td>
+                        <td data-label="Durum">
+                            @switch (s.Status)
+                            {
+                                case "Sent":
+                                    <span class="status">Aras'a iletildi</span>
+                                    break;
+                                case "Cancelled":
+                                    <span class="status">İptal edildi</span>
+                                    break;
+                                default:
+                                    <span class="status">Hata</span>
+                                    <div class="order-external-id">@s.Message</div>
+                                    break;
+                            }
+                        </td>
+                        <td data-label="Takip No">
+                            @if (!string.IsNullOrWhiteSpace(s.TrackingNumber))
+                            {
+                                @s.TrackingNumber
+                            }
+                            else if (s.Status == "Sent")
+                            {
+                                <span class="order-external-id">Şube irsaliye kesince oluşur</span>
+                            }
+                        </td>
+                        <td data-label="" class="order-actions-cell">
+                            @if (s.Status == "Sent")
+                            {
+                                <a class="order-detail-button" target="_blank" href="@Url.Action("Label", "Cargo", new { id = s.Id })">Etiket yazdır</a>
+                                <form method="post" asp-controller="Cargo" asp-action="Cancel" style="display:inline"
+                                      onsubmit="return confirm('Bu gönderi Aras\'ta iptal edilecek. Emin misin?');">
+                                    <input type="hidden" name="id" value="@s.Id" />
+                                    <input type="hidden" name="orderCode" value="@orderCode" />
+                                    <button type="submit" class="profile-secondary-button">İptal</button>
+                                </form>
+                            }
+                        </td>
+                    </tr>
+                }
+            }
+            </tbody>
+        </table>
+    </div>
+</div>

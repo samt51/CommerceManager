@@ -1,0 +1,48 @@
+namespace CommerceManager.Web.Models;
+
+public sealed class CargoShipmentRow
+{
+    public Guid Id { get; set; }
+    public string OrderCode { get; set; } = string.Empty;
+    public string Status { get; set; } = string.Empty;
+    public string? Message { get; set; }
+    public string ReceiverName { get; set; } = string.Empty;
+    public string City { get; set; } = string.Empty;
+    public string Town { get; set; } = string.Empty;
+    public int PieceCount { get; set; }
+    public string? TrackingNumber { get; set; }
+    public string? LastStatus { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+}
+
+public sealed class CargoActionResultDto
+{
+    public bool Success { get; set; }
+    public string? Error { get; set; }
+    public CargoShipmentRow? Shipment { get; set; }
+}
+
+public sealed class CargoLabelPieceDto
+{
+    public int Index { get; set; }
+    public string Barcode { get; set; } = string.Empty;
+}
+
+public sealed class CargoLabelDto
+{
+    public string OrderCode { get; set; } = string.Empty;
+    public string ReceiverName { get; set; } = string.Empty;
+    public string ReceiverPhone { get; set; } = string.Empty;
+    public string ReceiverAddress { get; set; } = string.Empty;
+    public string City { get; set; } = string.Empty;
+    public string Town { get; set; } = string.Empty;
+    public List<CargoLabelPieceDto> Pieces { get; set; } = [];
+}
+
+public sealed class CreateCargoViewModel
+{
+    public string OrderCode { get; set; } = string.Empty;
+    public int PieceCount { get; set; } = 1;
+    public string WeightText { get; set; } = "1";
+    public string DesiText { get; set; } = "1";
+}

@@ -1,0 +1,104 @@
+namespace CommerceManager.Domain.Cargo;
+
+public sealed class CargoShipment
+{
+    private CargoShipment()
+    {
+    }
+
+    public Guid Id { get; private set; }
+
+    public string Carrier { get; private set; } = string.Empty;
+
+    /// <summary>Kaynak siparişin kodu (T-Soft OrderCode).</summary>
+    public string OrderCode { get; private set; } = string.Empty;
+
+    /// <summary>Aras'a giden sipariş/entegrasyon kodu (en fazla 32 karakter).</summary>
+    public string IntegrationCode { get; private set; } = string.Empty;
+
+    public string WaybillNumber { get; private set; } = string.Empty;
+
+    public string ReceiverName { get; private set; } = string.Empty;
+
+    public string ReceiverPhone { get; private set; } = string.Empty;
+
+    public string ReceiverAddress { get; private set; } = string.Empty;
+
+    public string ReceiverCity { get; private set; } = string.Empty;
+
+    public string ReceiverTown { get; private set; } = string.Empty;
+
+    public CargoShipmentStatus Status { get; private set; }
+
+    public string? ResultCode { get; private set; }
+
+    public string? ResultMessage { get; private set; }
+
+    /// <summary>Şube irsaliye kesince oluşur; sorgulama servisinden alınır.</summary>
+    public string? TrackingNumber { get; private set; }
+
+    public string? LastStatus { get; private set; }
+
+    public DateTimeOffset? LastCheckedAt { get; private set; }
+
+    public DateTimeOffset CreatedAt { get; private set; }
+
+    public DateTimeOffset? CancelledAt { get; private set; }
+
+    public List<CargoShipmentPiece> Pieces { get; private set; } = [];
+
+    public static CargoShipment Create(
+        string carrier,
+        string orderCode,
+        string integrationCode,
+        string waybillNumber,
+        string receiverName,
+        string receiverPhone,
+        string receiverAddress,
+        string receiverCity,
+        string receiverTown,
+        bool success,
+        string? resultCode,
+        string? resultMessage)
+    {
+        if (string.IsNullOrWhiteSpace(orderCode))
+            throw new ArgumentException("Order code is required.", nameof(orderCode));
+
+        return new CargoShipment
+        {
+            Id = Guid.NewGuid(),
+            Carrier = carrier,
+            OrderCode = orderCode.Trim(),
+            IntegrationCode = integrationCode,
+            WaybillNumber = waybillNumber,
+            ReceiverName = receiverName,
+            ReceiverPhone = receiverPhone,
+            ReceiverAddress = receiverAddress,
+            ReceiverCity = receiverCity,
+            ReceiverTown = receiverTown,
+            Status = success ? CargoShipmentStatus.Sent : CargoShipmentStatus.Failed,
+            ResultCode = resultCode,
+            ResultMessage = resultMessage,
+            CreatedAt = DateTimeOffset.UtcNow
+        };
+    }
+
+    public void AddPiece(int index, string barcode, decimal weight, decimal desi) =>
+        Pieces.Add(CargoShipmentPiece.Create(Id, index, barcode, weight, desi));
+
+    public void MarkCancelled(string? code, string? message)
+    {
+        Status = CargoShipmentStatus.Cancelled;
+        ResultCode = code;
+        ResultMessage = message;
+        CancelledAt = DateTimeOffset.UtcNow;
+    }
+
+    public void ApplyTracking(string? trackingNumber, string? status)
+    {
+        if (!string.IsNullOrWhiteSpace(trackingNumber))
+            TrackingNumber = trackingNumber.Trim();
+        LastStatus = status;
+        LastCheckedAt = DateTimeOffset.UtcNow;
+    }
+}

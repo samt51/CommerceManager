@@ -79,6 +79,12 @@ builder.Services.AddHttpClient<
     CommerceManager.Application.Integrations.Trendyol.ITrendyolInventoryReader,
     CommerceManager.Infrastructure.Integrations.Trendyol.TrendyolInventoryReader>();
 
+builder.Services.AddHttpClient<CommerceManager.Infrastructure.Integrations.Aras.ArasCargoClient>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(60);
+    client.DefaultRequestHeaders.UserAgent.ParseAdd("CommerceManager");
+});
+
 builder.Services.AddHttpClient<CommerceManager.Infrastructure.Integrations.TSoft.TSoftClient>(client =>
 {
     client.Timeout = TimeSpan.FromMinutes(3);
