@@ -80,6 +80,7 @@ builder.Services.AddHttpClient<
     CommerceManager.Infrastructure.Integrations.Trendyol.TrendyolInventoryReader>();
 
 builder.Services.AddHostedService<CommerceManager.Api.Cargo.ArasAutoShipWorker>();
+builder.Services.AddHostedService<CommerceManager.Api.Cargo.ArasTrackingSyncWorker>();
 
 builder.Services.AddHttpClient<CommerceManager.Infrastructure.Integrations.Aras.ArasCargoClient>(client =>
 {

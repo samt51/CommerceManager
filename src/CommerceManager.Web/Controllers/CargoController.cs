@@ -128,6 +128,33 @@ public sealed class CargoController(IHttpClientFactory httpClientFactory) : Cont
         return RedirectToAction(nameof(Order), new { orderCode });
     }
 
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> NotifyTSoft(
+        Guid id,
+        string orderCode,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var response = await httpClientFactory.CreateClient("api")
+                .PostAsync($"api/cargo/aras/shipments/{id}/notify-tsoft", null, cancellationToken);
+            var result = await response.Content
+                .ReadFromJsonAsync<CargoActionResultDto>(cancellationToken);
+
+            if (response.IsSuccessStatusCode && result is { Success: true })
+                TempData["SuccessMessage"] = "Sipariş T-Soft'ta \"Kargoya verildi\" yapıldı, müşteriye bildirim gider.";
+            else
+                TempData["CargoError"] = result?.Error ?? "T-Soft güncellenemedi.";
+        }
+        catch (HttpRequestException)
+        {
+            TempData["CargoError"] = "T-Soft güncellenirken API bağlantısı kurulamadı.";
+        }
+
+        return RedirectToAction(nameof(Order), new { orderCode });
+    }
+
     [HttpGet]
     public Task<IActionResult> Label(Guid id, CancellationToken cancellationToken) =>
         LabelsCore(id.ToString(), cancellationToken);

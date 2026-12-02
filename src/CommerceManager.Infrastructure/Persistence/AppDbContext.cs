@@ -572,6 +572,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
         cargoShipment.Property(x => x.LastStatus).HasMaxLength(200);
         cargoShipment.Property(x => x.CodAmount).HasPrecision(18, 2);
         cargoShipment.Property(x => x.CodCollection).HasMaxLength(20);
+        cargoShipment.Property(x => x.TSoftNotifyMessage).HasMaxLength(500);
 
         cargoShipment.HasIndex(x => x.OrderCode);
         cargoShipment.HasIndex(x => x.IntegrationCode);

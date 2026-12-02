@@ -32,6 +32,7 @@ public static class DependencyInjection
         services.AddScoped<RetailSaleStore>();
         services.AddScoped<CommerceManager.Infrastructure.Integrations.TSoft.TSoftOrderLookup>();
         services.AddScoped<CommerceManager.Infrastructure.Integrations.TSoft.TSoftProductDesi>();
+        services.AddScoped<CommerceManager.Infrastructure.Integrations.TSoft.TSoftOrderUpdater>();
         services.AddScoped<CommerceManager.Infrastructure.Integrations.Aras.ArasShipmentService>();
         services.AddScoped<CommerceManager.Infrastructure.Catalog.TrendyolAllocationPublisher>();
         return services;

@@ -15,6 +15,8 @@ public sealed class CargoShipmentRow
     public decimal? CodAmount { get; set; }
     public string? CodCollection { get; set; }
     public bool IsAutomatic { get; set; }
+    public DateTimeOffset? TSoftNotifiedAt { get; set; }
+    public string? TSoftNotifyMessage { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
 }
 

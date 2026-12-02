@@ -50,6 +50,13 @@ public sealed class CargoShipment
     /// <summary>Gönderi otomatik mi açıldı, elle mi?</summary>
     public bool IsAutomatic { get; private set; }
 
+    /// <summary>T-Soft siparişi "Kargoya verildi" yaptığımız an (müşteri SMS'i bu geçişte gider).</summary>
+    public DateTimeOffset? TSoftNotifiedAt { get; private set; }
+
+    public string? TSoftNotifyMessage { get; private set; }
+
+    public int TSoftNotifyAttempts { get; private set; }
+
     public DateTimeOffset CreatedAt { get; private set; }
 
     public DateTimeOffset? CancelledAt { get; private set; }
@@ -107,6 +114,16 @@ public sealed class CargoShipment
         ResultCode = code;
         ResultMessage = message;
         CancelledAt = DateTimeOffset.UtcNow;
+    }
+
+    public void RecordTSoftNotify(bool success, string? message)
+    {
+        TSoftNotifyAttempts++;
+        TSoftNotifyMessage = string.IsNullOrWhiteSpace(message)
+            ? null
+            : message.Length > 500 ? message[..500] : message;
+        if (success)
+            TSoftNotifiedAt = DateTimeOffset.UtcNow;
     }
 
     public void ApplyTracking(string? trackingNumber, string? status)

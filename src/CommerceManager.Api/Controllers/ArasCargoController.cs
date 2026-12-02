@@ -52,6 +52,14 @@ public sealed class ArasCargoController(
         return result.Success ? Ok(result) : BadRequest(result);
     }
 
+    /// <summary>Siparişi T-Soft'ta "Kargoya verildi" yapar (müşteriye SMS gider).</summary>
+    [HttpPost("shipments/{id:guid}/notify-tsoft")]
+    public async Task<IActionResult> NotifyTSoft(Guid id, CancellationToken cancellationToken)
+    {
+        var result = await shipments.NotifyTSoftAsync(id, cancellationToken);
+        return result.Success ? Ok(result) : BadRequest(result);
+    }
+
     [HttpPost("shipments/{id:guid}/refresh")]
     public async Task<IActionResult> Refresh(Guid id, CancellationToken cancellationToken)
     {

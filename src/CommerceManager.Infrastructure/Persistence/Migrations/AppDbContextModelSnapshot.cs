@@ -103,6 +103,16 @@ namespace CommerceManager.Infrastructure.Persistence.Migrations
                     b.Property<int>("Status")
                         .HasColumnType("int");
 
+                    b.Property<DateTimeOffset?>("TSoftNotifiedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("TSoftNotifyAttempts")
+                        .HasColumnType("int");
+
+                    b.Property<string>("TSoftNotifyMessage")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
                     b.Property<string>("TrackingNumber")
                         .HasMaxLength(64)
                         .HasColumnType("nvarchar(64)");

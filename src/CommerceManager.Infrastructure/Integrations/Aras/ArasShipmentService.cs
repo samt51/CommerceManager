@@ -3,6 +3,7 @@ using CommerceManager.Domain.Cargo;
 using CommerceManager.Infrastructure.Integrations.TSoft;
 using CommerceManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 
 namespace CommerceManager.Infrastructure.Integrations.Aras;
 
@@ -20,6 +21,8 @@ public sealed record CargoShipmentView(
     decimal? CodAmount,
     string? CodCollection,
     bool IsAutomatic,
+    DateTimeOffset? TSoftNotifiedAt,
+    string? TSoftNotifyMessage,
     DateTimeOffset CreatedAt);
 
 public sealed record CargoActionResult(bool Success, string? Error, CargoShipmentView? Shipment);
@@ -69,7 +72,9 @@ public sealed class ArasShipmentService(
     ArasCargoClient aras,
     ArasTrackingClient tracking,
     TSoftOrderLookup tsoft,
-    TSoftProductDesi productDesi)
+    TSoftProductDesi productDesi,
+    TSoftOrderUpdater tsoftUpdater,
+    IConfiguration configuration)
 {
     private const string Carrier = "Aras";
     private const int MaxAutoFailures = 5;
@@ -468,6 +473,122 @@ public sealed class ArasShipmentService(
         return new PublicTracking(true, status, shipment.TrackingNumber, shipment.CreatedAt);
     }
 
+    /// <summary>
+    /// Siparişi T-Soft'ta "Kargoya verildi" yapar ve Aras takip bilgisini yazar; T-Soft'un
+    /// "Kargoya Verildi" SMS'i bu geçişte gider. Aras takip numarası oluşmadan yapılamaz.
+    /// </summary>
+    public async Task<CargoActionResult> NotifyTSoftAsync(
+        Guid id,
+        CancellationToken cancellationToken)
+    {
+        var shipment = await db.CargoShipments
+            .Include(x => x.Pieces)
+            .FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
+        if (shipment is null)
+            return Fail("Gönderi bulunamadı.");
+        if (shipment.Status != CargoShipmentStatus.Sent)
+            return Fail("Yalnızca Aras'a iletilmiş gönderiler T-Soft'a bildirilebilir.");
+        if (string.IsNullOrWhiteSpace(shipment.TrackingNumber))
+            return Fail("Aras takip numarası henüz oluşmadı. Şube irsaliye kesince 'Durumu yenile' ile numarayı alın.");
+        if (shipment.TSoftNotifiedAt is not null)
+            return Fail("Bu gönderi T-Soft'a zaten bildirildi.");
+
+        TSoftCargoOrder? order;
+        try
+        {
+            order = (await tsoft.ListRecentAsync(400, cancellationToken))
+                .FirstOrDefault(o => string.Equals(
+                    o.OrderCode, shipment.OrderCode, StringComparison.OrdinalIgnoreCase));
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+        {
+            return Fail("T-Soft'tan sipariş okunamadı: " + ex.Message);
+        }
+
+        if (order is null)
+            return Fail($"T-Soft'ta {shipment.OrderCode} kodlu sipariş bulunamadı.");
+
+        // Zaten kargoya verilmiş / teslim edilmişse yeniden bildirme (çift SMS olmasın).
+        if (order.StatusId is "6" or "8")
+        {
+            shipment.RecordTSoftNotify(true,
+                $"Sipariş T-Soft'ta zaten '{order.Status}' durumunda; yeniden bildirilmedi.");
+            await db.SaveChangesAsync(cancellationToken);
+            return new CargoActionResult(true, null, View(shipment));
+        }
+
+        var cargoCode = configuration["Aras:TSoftCargoCode"] is { Length: > 0 } c ? c : "T2";
+        var trackingUrl =
+            $"https://kargotakip.araskargo.com.tr/mainpage.aspx?code={Uri.EscapeDataString(shipment.TrackingNumber)}";
+
+        TSoftUpdateResult result;
+        try
+        {
+            result = await tsoftUpdater.MarkSentToCargoAsync(
+                shipment.OrderCode, cargoCode, shipment.TrackingNumber, trackingUrl, cancellationToken);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException
+                                       or TaskCanceledException)
+        {
+            shipment.RecordTSoftNotify(false, "T-Soft'a ulaşılamadı: " + ex.Message);
+            await db.SaveChangesAsync(cancellationToken);
+            return Fail("T-Soft'a ulaşılamadı: " + ex.Message);
+        }
+
+        shipment.RecordTSoftNotify(result.Success, result.Message);
+        await db.SaveChangesAsync(cancellationToken);
+
+        return result.Success
+            ? new CargoActionResult(true, null, View(shipment))
+            : Fail("T-Soft güncellemeyi kabul etmedi" +
+                   (string.IsNullOrWhiteSpace(result.Message) ? "." : ": " + result.Message));
+    }
+
+    /// <summary>
+    /// Arka plan turu: takip numarası henüz gelmemiş gönderileri Aras'tan sorgular (10 dakikada
+    /// bir), numara gelmiş ve T-Soft'a bildirilmemiş olanları (en çok 5 deneme) bildirir.
+    /// </summary>
+    public async Task<(int Refreshed, int Notified)> SyncAsync(
+        bool notifyTSoft,
+        CancellationToken cancellationToken)
+    {
+        var since = DateTimeOffset.UtcNow.AddDays(-14);
+        var staleBefore = DateTimeOffset.UtcNow.AddMinutes(-10);
+
+        var rows = await db.CargoShipments.AsNoTracking()
+            .Where(x => x.Status == CargoShipmentStatus.Sent && x.CreatedAt >= since &&
+                        (x.TrackingNumber == null ||
+                         (x.TSoftNotifiedAt == null && x.TSoftNotifyAttempts < 5)))
+            .Select(x => new { x.Id, x.TrackingNumber, x.LastCheckedAt, x.TSoftNotifiedAt })
+            .ToListAsync(cancellationToken);
+
+        int refreshed = 0, notified = 0;
+        foreach (var row in rows)
+        {
+            var hasTracking = !string.IsNullOrWhiteSpace(row.TrackingNumber);
+
+            if (!hasTracking && tracking.IsConfigured &&
+                (row.LastCheckedAt is null || row.LastCheckedAt < staleBefore))
+            {
+                var r = await RefreshAsync(row.Id, cancellationToken);
+                if (r.Success)
+                {
+                    refreshed++;
+                    hasTracking = !string.IsNullOrWhiteSpace(r.Shipment?.TrackingNumber);
+                }
+            }
+
+            if (notifyTSoft && hasTracking && row.TSoftNotifiedAt is null)
+            {
+                var n = await NotifyTSoftAsync(row.Id, cancellationToken);
+                if (n.Success)
+                    notified++;
+            }
+        }
+
+        return (refreshed, notified);
+    }
+
     public async Task<CargoLabel?> LabelAsync(Guid id, CancellationToken cancellationToken)
     {
         var s = await db.CargoShipments.AsNoTracking()
@@ -522,5 +643,7 @@ public sealed class ArasShipmentService(
         s.CodAmount,
         s.CodCollection,
         s.IsAutomatic,
+        s.TSoftNotifiedAt,
+        s.TSoftNotifyMessage,
         s.CreatedAt);
 }
